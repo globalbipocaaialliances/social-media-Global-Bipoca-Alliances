@@ -46,10 +46,11 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
     case "getPublicGroups": {
       const {data,error}=await s.from("core_groups").select("id,name,description,parent_id").eq("status","ACTIVE").order("name");
       if(error) throw new Error(error.message);
-      const {data:m}=await s.from("core_memberships").select("group_id").eq("user_id",uid).eq("status","ACTIVE");
+      const {data:m}=await s.from("core_memberships").select("group_id,role").eq("user_id",uid).eq("status","ACTIVE");
       const {data:r}=await s.from("core_group_access_requests").select("group_id").eq("user_id",uid).eq("status","PENDING");
-      const members=new Set((m||[]).map(x=>x.group_id)), pending=new Set((r||[]).map(x=>x.group_id));
-      return (data||[]).map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||"",member:members.has(g.id),pending:pending.has(g.id),canReview:false}));
+      const {data:p}=await s.from("core_profiles").select("platform_role").eq("id",uid).single();
+      const members=new Set((m||[]).map(x=>x.group_id)), managers=new Set((m||[]).filter(x=>x.role==="ADMIN").map(x=>x.group_id)), pending=new Set((r||[]).map(x=>x.group_id));
+      return (data||[]).map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||"",member:members.has(g.id),pending:pending.has(g.id),canReview:p?.platform_role==="ADMIN"||managers.has(g.id)}));
     }
     case "requestGroupAccess":
     case "joinGroup": {
