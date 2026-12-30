@@ -197,3 +197,13 @@ La fonction SQL `core_set_platform_admin(uuid, boolean)` vérifie `auth.uid()`, 
 ## Décision de déploiement
 
 **NO-GO** pour le basculement DNS et la mise en production. Le frontend historique ne doit pas être déclaré compatible tant que les actions manquantes, l'import des données, les médias et les tests de bout en bout ne sont pas terminés.
+
+
+## Mise à jour après l'audit initial — 30 décembre 2026
+
+- Le tableau de bord admin a été partiellement corrigé : messages admin et total des publications actives sont lus dans les tables normalisées. Les rapports et heures bénévoles ne sont toujours pas migrés.
+- Les 214 groupes du staging ont été importés dans `core_groups`, avec conservation de `legacy_created_by` et du JSONB source. L'identité du créateur reste à rapprocher; le compte admin est utilisé provisoirement comme créateur technique pour satisfaire la contrainte non nullable.
+- Le staging contient toujours 443 adhésions et 46 publications, mais elles ne peuvent pas être importées correctement tant que les utilisateurs historiques ne disposent pas de comptes Supabase Auth correspondants. Le projet ne contient actuellement qu'un profil Auth confirmé.
+- Le workflow CI a été exécuté avec succès sur le commit `b9e8b32cd8a2397b413ceb4c29787622431ed67b` (TypeScript et build Next.js).
+- La création/lien Vercel reste bloquée : l'intégration GitHub doit être installée dans l'équipe Vercel. Aucun déploiement n'a été lancé.
+- Les actions historiques manquantes ne sont pas toutes implémentées. Le statut de production reste **NO-GO**.
