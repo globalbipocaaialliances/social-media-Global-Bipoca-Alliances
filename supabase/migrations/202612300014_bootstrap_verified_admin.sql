@@ -1,5 +1,5 @@
--- Creates Supabase Auth profiles and assigns the platform administrator role
--- only when a verified signup email is present in the private allowlist.
+-- Creates Supabase Auth profiles and assigns ADMIN only to a private allowlisted email.
+-- Supabase Auth must still complete email OTP verification before a session is issued.
 -- The allowlist seed is intentionally managed outside Git to avoid committing PII.
 
 create schema if not exists private;
