@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { executeMessagingRpc } from "@/lib/rpc/messaging";
 
 export const dynamic = "force-dynamic";
 type RpcBody = { name: string; args: unknown[] };
 const MIGRATED = new Set([
   "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
   "joinGroup", "leaveGroup", "getGroupFeed", "createGroupPost",
-  "toggleReaction", "createGroup", "reviewGroupAccessRequest",
+  "toggleReaction", "createGroup", "reviewGroupAccessRequest", "getDirectory", "getConversations", "startConversation",
+  "getDirectMessages", "sendDirectMessage", "sendAdminMessage", "getMyAdminMessages",
+  "replyAdminMessage", "getNotifications", "markNotificationsRead", "unreadCount",
+  "createMeeting", "getMeetings", "endMeeting", "startCall", "respondCall", "pollNews",
 ]);
 const textArg = (v: unknown, n = 5000) => typeof v === "string" ? v.trim().slice(0, n) : "";
 const fail = (error: string, status: number, code: string) =>
@@ -18,6 +22,9 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
     if (error || !data || data.account_status !== "ACTIVE") throw new Error("Profil actif introuvable.");
     return data;
   };
+  if (["getDirectory","getConversations","startConversation","getDirectMessages","sendDirectMessage","sendAdminMessage","getMyAdminMessages","replyAdminMessage","getNotifications","markNotificationsRead","unreadCount","createMeeting","getMeetings","endMeeting","startCall","respondCall","pollNews"].includes(name)) {
+    return executeMessagingRpc(s, uid, name, a);
+  }
   switch (name) {
     case "getMyProfile": {
       const p = await profile();
