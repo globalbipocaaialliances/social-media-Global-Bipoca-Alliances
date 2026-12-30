@@ -1,0 +1,32 @@
+/*
+ * Frontend migration seam — apply ONLY after /api/rpc has passed parity tests.
+ * Keep the rest of frontend_original.html unchanged.
+ *
+ * Replace the existing rpc(name) function with this adapter:
+ */
+function rpc(name){
+  var args=[].slice.call(arguments,1);
+  return fetch('/api/rpc',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    credentials:'same-origin',
+    body:JSON.stringify({token:TOKEN,name:name,args:args})
+  }).then(async function(response){
+    var payload=await response.json().catch(function(){return {}});
+    if(!response.ok)throw new Error(payload.error||'Service temporairement indisponible.');
+    if(payload&&Object.prototype.hasOwnProperty.call(payload,'result'))return payload.result;
+    return payload;
+  });
+}
+
+/*
+ * Next.js route contract:
+ * POST /api/rpc
+ * request:  { token: string, name: string, args: unknown[] }
+ * success:  { result: unknown }
+ * failure:  { error: string } with an appropriate HTTP status
+ *
+ * Do not trust TOKEN as authentication. It is only a legacy client nonce.
+ * The route must validate a Supabase Auth session (HttpOnly cookie) and
+ * authorize every action server-side using the current user and group roles.
+ */
