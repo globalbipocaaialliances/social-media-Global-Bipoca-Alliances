@@ -61,3 +61,14 @@ Les paragraphes historiques ci-dessus décrivent l'état initial du kit et ne do
 - Aucun projet Vercel lié à ce dépôt n'a été trouvé dans l'équipe au moment de la vérification. Aucun déploiement ni changement DNS n'est donc confirmé.
 - Les tables historiques de staging restent séparées des tables normalisées `core_*`. Ne pas supprimer ni écraser les données historiques.
 - Décision : **ne pas basculer le DNS** tant que l'import contrôlé, la migration des actions manquantes, les tests fonctionnels, les variables Vercel et une prévisualisation vérifiée ne sont pas terminés.
+
+
+## Avancement de l'import normalisé — 30 décembre 2026
+
+- L'instantané historique est bien présent dans les tables de staging Supabase : 10 utilisateurs, 214 groupes, 443 adhésions, 46 publications et 549 lignes d'audit (comptages initiaux vérifiés).
+- Une première importation additive et idempotente a transféré les **214 groupes** vers `core_groups`. Les 214 identifiants du créateur d'origine et les charges JSONB source sont conservés dans `legacy_created_by` et `legacy_payload`.
+- L'import attribue provisoirement `created_by` au compte administrateur principal uniquement pour satisfaire le modèle actuel; il ne prétend pas que cet administrateur a créé les groupes. Les créateurs d'origine devront être rapprochés après création/validation de leurs comptes Supabase Auth.
+- Les adhésions et publications ne sont pas encore importées : les identifiants historiques de leurs auteurs/membres ne correspondent pas à des comptes Supabase Auth existants (un seul profil Auth est actuellement présent). Ne pas créer de profils fictifs ni attribuer ces actions au compte administrateur.
+- La migration SQL correspondante est versionnée dans `supabase/migrations/20261230010000_import_legacy_groups.sql`.
+- Le contrôle GitHub Actions du commit précédent a réussi : `tsc --noEmit` et `next build`.
+- Vercel ne peut pas encore lier le dépôt : l'API a explicitement demandé l'installation de l'intégration GitHub dans l'équipe Vercel. Aucun projet de cette équipe n'est lié à ce dépôt.
