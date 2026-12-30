@@ -1,77 +1,55 @@
-
 /**
- * GLOBAL BIPOCA ALLIANCES
- * Frontend RPC Migration Adapter
+ * GLOBAL BIPOCA ALLIANCES — compatibility RPC bridge.
  *
- * Migration:
- * Google Apps Script -> Next.js API -> Supabase
+ * Default is LEGACY to preserve the currently deployed Apps Script frontend.
+ * Switch only after the corresponding RPC actions have been tested:
+ *   window.GB_RPC_MODE = 'supabase';
  *
- * IMPORTANT:
- * - Préserve les appels rpc(name, ...args) existants.
- * - Ne modifie pas le HTML, le CSS ou les interactions.
- * - TOKEN est conservé pour compatibilité, mais ne constitue
- *   jamais une preuve d'authentification.
- * - L'API doit vérifier la session Supabase côté serveur.
+ * The legacy TOKEN is never treated as Supabase authentication.
  */
-
 (function (global) {
   'use strict';
 
-  const RPC_ENDPOINT = '/api/rpc';
+  var RPC_ENDPOINT = '/api/rpc';
+  var mode = function () {
+    return global.GB_RPC_MODE === 'supabase' ? 'supabase' : 'legacy';
+  };
 
-  function rpc(name) {
-    const args = Array.prototype.slice.call(arguments, 1);
-
-    if (typeof name !== 'string' || !name.trim()) {
-      return Promise.reject(
-        new Error('Nom de fonction RPC invalide.')
-      );
-    }
-
-    return fetch(RPC_ENDPOINT, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({
-        token: typeof TOKEN !== 'undefined' ? TOKEN : null,
-        name: name,
-        args: args
-      })
-    })
-    .then(async function (response) {
-      let payload = {};
-
-      try {
-        payload = await response.json();
-      } catch (error) {
-        throw new Error(
-          'Le serveur a retourné une réponse invalide.'
-        );
+  function legacyRpc(name, args) {
+    return new Promise(function (resolve, reject) {
+      if (!global.google || !global.google.script || !global.google.script.run) {
+        reject(new Error('Le service historique Google Apps Script est indisponible.'));
+        return;
       }
-
-      if (!response.ok) {
-        throw new Error(
-          payload.error ||
-          payload.message ||
-          'Service temporairement indisponible.'
-        );
-      }
-
-      if (
-        payload &&
-        Object.prototype.hasOwnProperty.call(payload, 'result')
-      ) {
-        return payload.result;
-      }
-
-      return payload;
+      var runner = global.google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject);
+      runner.api(typeof global.TOKEN !== 'undefined' ? global.TOKEN : null, name, args);
     });
   }
 
-  // Exposition globale pour conserver les appels existants.
-  global.rpc = rpc;
+  function supabaseRpc(name, args) {
+    return fetch(RPC_ENDPOINT, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ name: name, args: args })
+    }).then(async function (response) {
+      var payload;
+      try { payload = await response.json(); }
+      catch (_) { throw new Error('Le serveur a retourné une réponse invalide.'); }
+      if (!response.ok) throw new Error(payload.error || payload.message || 'Service temporairement indisponible.');
+      return Object.prototype.hasOwnProperty.call(payload, 'result') ? payload.result : payload;
+    });
+  }
 
+  function rpc(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    if (typeof name !== 'string' || !name.trim()) {
+      return Promise.reject(new Error('Nom de fonction RPC invalide.'));
+    }
+    return mode() === 'supabase' ? supabaseRpc(name, args) : legacyRpc(name, args);
+  }
+
+  global.rpc = rpc;
 })(window);
