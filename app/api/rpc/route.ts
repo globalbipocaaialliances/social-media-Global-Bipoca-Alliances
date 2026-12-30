@@ -157,7 +157,7 @@ export async function POST(request: Request) {
     const s=await createSupabaseServerClient();
     if(name==="startEmailVerification") {
       const email=textArg(args[0],254).toLowerCase();
-      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return fail("Adresse e-mail invalide.",400,"INVALID_EMAIL");
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Adresse e-mail invalide.",400,"INVALID_EMAIL");
       const {error}=await s.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
       if(error) return fail(error.message,400,"EMAIL_OTP_ERROR");
       return NextResponse.json({result:{ok:true}},{headers:{"Cache-Control":"no-store"}});
