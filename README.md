@@ -47,3 +47,17 @@ After confirming the staging schema is present, run the SQL file in the Supabase
 ## Audit de migration (30 décembre 2026)
 
 Un audit de parité entre le backend Apps Script d'origine et la route Next.js est disponible dans [`migration/audit-backend-parity-20261230.md`](migration/audit-backend-parity-20261230.md). Il identifie les actions non migrées, les lacunes fonctionnelles et les conditions bloquantes avant bascule DNS. Le statut actuel est **NO-GO** pour la production.
+
+
+## État opérationnel vérifié — 30 décembre 2026
+
+Les paragraphes historiques ci-dessus décrivent l'état initial du kit et ne doivent pas être interprétés comme l'état actuel des intégrations.
+
+- Dépôt GitHub accessible et branche de migration active : `migration-foundation-20261230`.
+- Le point d'entrée RPC et les modules Next.js sont présents, mais la parité complète avec Apps Script n'est pas atteinte. Voir l'audit de parité.
+- Dernière amélioration : `getAdminData` lit désormais les messages d'administration migrés et calcule le nombre de publications actives à partir de `core_admin_messages` et `core_posts`. Les rapports et heures bénévoles restent en attente de normalisation.
+- Un workflow GitHub Actions de contrôle TypeScript/build a été ajouté. Son résultat doit être vérifié avant toute promotion.
+- Supabase est accessible. La clé publishable doit être configurée comme variable Vercel `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`; aucune clé `service_role` ne doit être exposée au navigateur.
+- Aucun projet Vercel lié à ce dépôt n'a été trouvé dans l'équipe au moment de la vérification. Aucun déploiement ni changement DNS n'est donc confirmé.
+- Les tables historiques de staging restent séparées des tables normalisées `core_*`. Ne pas supprimer ni écraser les données historiques.
+- Décision : **ne pas basculer le DNS** tant que l'import contrôlé, la migration des actions manquantes, les tests fonctionnels, les variables Vercel et une prévisualisation vérifiée ne sont pas terminés.
