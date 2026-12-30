@@ -36,7 +36,7 @@ export async function executeCommunityRpc(s:SupabaseClient,uid:string,name:strin
   case "closePoll":{
    const id=tx(a[0],100),p=await profile();const {data:poll,error:pe}=await s.from("core_polls").select("id,created_by").eq("id",id).eq("status","ACTIVE").maybeSingle();if(pe||!poll)bad("Sondage introuvable ou terminé.");
    if(poll.created_by!==uid&&p.platform_role!=="ADMIN")bad("Seul l’auteur ou un administrateur peut terminer le sondage.");
-   const {error}=await s.from("core_polls").update({status:"CLOSED"}).eq("id",id);if(error)bad(error.message);return {ok:true};
+   const {error}=await s.rpc("core_close_poll",{p_poll:id});if(error)bad(error.message);return {ok:true};
   }
   case "createOpportunity":{
    const f=(a[0]||{}) as Record<string,unknown>,title=tx(f.title,120),body=tx(f.body,1500),category=tx(f.category,30),region=tx(f.region,60),link=tx(f.link,300),p=await profile();
@@ -55,12 +55,12 @@ export async function executeCommunityRpc(s:SupabaseClient,uid:string,name:strin
   case "closeOpportunity":{
    const id=tx(a[0],100),p=await profile();const {data:o,error:oe}=await s.from("core_opportunities").select("id,created_by,status").eq("id",id).in("status",["ACTIVE","PENDING"]).maybeSingle();if(oe||!o)bad("Opportunité introuvable.");
    if(o.created_by!==uid&&p.platform_role!=="ADMIN")bad("Action non autorisée.");
-   const {error}=await s.from("core_opportunities").update({status:"CLOSED"}).eq("id",id);if(error)bad(error.message);return {ok:true};
+   const {error}=await s.rpc("core_close_opportunity",{p_id:id});if(error)bad(error.message);return {ok:true};
   }
   case "reviewOpportunity":{
    const id=tx(a[0],100),approve=a[1]===true,p=await profile();if(p.platform_role!=="ADMIN")bad("Action réservée à un administrateur.");
    const {data:o,error:oe}=await s.from("core_opportunities").select("id").eq("id",id).eq("status","PENDING").maybeSingle();if(oe||!o)bad("Opportunité introuvable ou déjà traitée.");
-   const {error}=await s.from("core_opportunities").update({status:approve?"ACTIVE":"REJECTED"}).eq("id",id);if(error)bad(error.message);return {ok:true};
+   const {error}=await s.rpc("core_review_opportunity",{p_id:id,p_approve:approve});if(error)bad(error.message);return {ok:true};
   }
   default:bad("Action RPC non migrée.");
  }
