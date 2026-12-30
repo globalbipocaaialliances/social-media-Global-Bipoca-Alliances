@@ -11,7 +11,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       const gids=(m||[]).map(x=>x.group_id);if(!gids.length)return [];
       const {data:peers,error:e}=await s.from("core_memberships").select("user_id").in("group_id",gids).eq("status","ACTIVE");if(e)fail(e.message);
       const ids=[...new Set((peers||[]).map(x=>x.user_id).filter(x=>x!==uid))];if(!ids.length)return [];
-      const {data:users,error:ue}=await s.from("core_profiles").select("id,display_name").in("id",ids).eq("account_status","ACTIVE");if(ue)fail(ue.message);
+      const {data:users,error:ue}=await s.from("core_public_profiles").select("id,display_name").in("id",ids).eq("account_status","ACTIVE");if(ue)fail(ue.message);
       return (users||[]).map(x=>({id:x.id,name:x.display_name}));
     }
     case "startConversation":{
@@ -40,7 +40,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
         s.from("core_direct_messages").select("id,conversation_id,sender_id,body,status,created_at").in("conversation_id",ids).in("status",["ACTIVE","DELETED"]).order("created_at",{ascending:false})
       ]);if(pe||ce||me)fail(pe?.message||ce?.message||me?.message||"Erreur de lecture.");
       const otherIds=[...new Set((parts||[]).map(x=>x.user_id).filter(x=>x!==uid))];
-      const {data:users}=otherIds.length?await s.from("core_profiles").select("id,display_name").in("id",otherIds):{data:[]};
+      const {data:users}=otherIds.length?await s.from("core_public_profiles").select("id,display_name").in("id",otherIds):{data:[]};
       return (convs||[]).map(c=>{const ps=(parts||[]).filter(x=>x.conversation_id===c.id),self=c.is_self_note||ps.length===1,other=ps.find(x=>x.user_id!==uid)?.user_id,read=(mine||[]).find(x=>x.conversation_id===c.id)?.last_read_at||"",mm=(msgs||[]).filter(x=>x.conversation_id===c.id),last=mm[0];
         return {id:c.id,otherId:self?uid:other,self,unread:mm.filter(x=>x.status==="ACTIVE"&&x.sender_id!==uid&&(!read||x.created_at>read)).length,name:self?"Mes notes":users?.find(x=>x.id===other)?.display_name||"Membre",lastMessage:last?(last.status==="DELETED"?"🚫 Message supprimé":last.body||"📎"):"",lastAt:last?.created_at||c.created_at,updatedAt:c.last_message_at||c.updated_at};
       }).sort((x,y)=>String(y.updatedAt).localeCompare(String(x.updatedAt)));
@@ -51,7 +51,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       let q=s.from("core_direct_messages").select("id,conversation_id,sender_id,body,status,parent_id,created_at,edited_at").eq("conversation_id",cid).in("status",["ACTIVE","DELETED","PENDING_REVIEW"]).order("created_at").limit(150);
       if(before){const {data:b}=await s.from("core_direct_messages").select("created_at").eq("id",before).maybeSingle();if(b?.created_at)q=q.lt("created_at",b.created_at);}
       const {data:msgs,error:me}=await q;if(me)fail(me.message);
-      const list=msgs||[],ids=[...new Set(list.map(x=>x.sender_id))],{data:users}=ids.length?await s.from("core_profiles").select("id,display_name").in("id",ids):{data:[]};
+      const list=msgs||[],ids=[...new Set(list.map(x=>x.sender_id))],{data:users}=ids.length?await s.from("core_public_profiles").select("id,display_name").in("id",ids):{data:[]};
       const out=list.filter(x=>x.status!=="PENDING_REVIEW"||x.sender_id===uid).map(x=>({id:x.id,groupId:"",conversationId:cid,parentId:x.parent_id||"",body:x.status==="DELETED"?"":x.body,deleted:x.status==="DELETED",pinned:false,status:x.status,createdAt:x.created_at,editedAt:x.edited_at||"",authorId:x.sender_id,authorName:users?.find(u=>u.id===x.sender_id)?.display_name||"Membre",mine:x.sender_id===uid,attachments:[],reactions:{},myReactions:[],readByPeer:false}));
       if(!before){const {error:e}=await s.from("core_conversation_participants").update({last_read_at:new Date().toISOString()}).eq("conversation_id",cid).eq("user_id",uid);if(e)fail(e.message);}
       return out;
@@ -109,7 +109,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       let q=s.from("core_meetings").select("id,title,group_id,room,starts_at,created_by,created_at").eq("status","ACTIVE").gte("created_at",new Date(Date.now()-86400000).toISOString()).order("starts_at");
       if(p?.platform_role!=="ADMIN")q=q.in("group_id",gids);const {data,error}=await q;if(error)fail(error.message);
       const g=[...new Set((data||[]).map(x=>x.group_id))],u=[...new Set((data||[]).map(x=>x.created_by))];
-      const {data:groups}=g.length?await s.from("core_groups").select("id,name").in("id",g):{data:[]},{data:users}=u.length?await s.from("core_profiles").select("id,display_name").in("id",u):{data:[]};
+      const {data:groups}=g.length?await s.from("core_groups").select("id,name").in("id",g):{data:[]},{data:users}=u.length?await s.from("core_public_profiles").select("id,display_name").in("id",u):{data:[]};
       return (data||[]).map(x=>({id:x.id,title:x.title,groupName:groups?.find(y=>y.id===x.group_id)?.name||"Groupe",url:"https://meet.jit.si/"+x.room,startsAt:x.starts_at||"",by:users?.find(y=>y.id===x.created_by)?.display_name||"Membre",canEnd:x.created_by===uid||p?.platform_role==="ADMIN"}));
     }
     case "endMeeting":{
@@ -134,7 +134,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
     }
     case "pollNews":{
       const {data:c,error}=await s.from("core_calls").select("id,caller_id,call_type,created_at").eq("callee_id",uid).eq("status","RINGING").gte("created_at",new Date(Date.now()-60000).toISOString());if(error)fail(error.message);
-      const ids=(c||[]).map(x=>x.caller_id),{data:users}=ids.length?await s.from("core_profiles").select("id,display_name").in("id",ids):{data:[]};
+      const ids=(c||[]).map(x=>x.caller_id),{data:users}=ids.length?await s.from("core_public_profiles").select("id,display_name").in("id",ids):{data:[]};
       const {count,error:ne}=await s.from("core_notifications").select("id",{count:"exact",head:true}).eq("user_id",uid).is("read_at",null);if(ne)fail(ne.message);
       return {fresh:(c||[]).length>0||(count||0)>0,unread:count||0,calls:(c||[]).map(x=>({id:x.id,from:users?.find(y=>y.id===x.caller_id)?.display_name||"Membre",fromId:x.caller_id,type:x.call_type}))};
     }
