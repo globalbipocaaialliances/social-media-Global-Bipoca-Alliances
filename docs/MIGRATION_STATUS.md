@@ -1,32 +1,43 @@
 # Global Bipoca Alliances — état de migration
 
-## Pourquoi cette branche existe
-La branche `migration-foundation-20261230` contient le socle Next.js / Supabase. Elle n'est pas fusionnée dans `main` afin de ne pas déclencher un déploiement de production ni remplacer l'interface actuelle.
+## Protection de la production
+Travail effectué sur la branche isolée `migration-foundation-20261230`. La branche `main`, l'interface historique et Google Apps Script n'ont pas été remplacés. Le pont `migration/frontend_rpc_adapter.js` conserve Apps Script par défaut ; le mode Supabase doit être activé explicitement.
 
-## Ce qui est ajouté
-- Next.js App Router + TypeScript.
-- Client Supabase côté serveur avec cookies via `@supabase/ssr`.
-- `GET /api/health` pour contrôler la configuration.
-- `POST /api/rpc` avec validation stricte, vérification de session Supabase et réponse explicite `501 RPC_NOT_MIGRATED` pour les actions métier non encore implémentées.
-- Exemple d'environnement sans clé secrète.
-- Le pont frontend existant reste en mode Apps Script par défaut.
+## Fondations ajoutées
+- Next.js App Router, TypeScript et client Supabase SSR.
+- Routes `/api/health` et `/api/rpc`.
+- Schéma relationnel initial pour profils, groupes, adhésions, demandes d'accès, publications et réactions.
+- RLS sur les tables relationnelles et règles de permissions spécifiques.
+- Déclencheur de création du profil à la création d'un utilisateur Supabase Auth.
+- Workflow GitHub Actions pour vérifier TypeScript et le build.
 
-## Ce qui n'est PAS terminé
-L'inventaire historique comporte 121 actions enregistrées, une action supplémentaire et 138 appels RPC frontend littéraux. Aucune de ces actions métier n'est déclarée migrée dans cette fondation. Il faut traduire la logique métier du backend Apps Script, les règles d'accès, les formats de retour et les effets secondaires, puis tester chaque action.
+## Actions RPC partiellement migrées
+Le routeur comprend actuellement les actions suivantes :
+- `getMyProfile`, `updateProfile`
+- `getPublicGroups`, `requestGroupAccess`, `joinGroup`, `leaveGroup`
+- `getGroupFeed`, `createGroupPost`, `toggleReaction`
+- `createGroup`, `reviewGroupAccessRequest`
 
-## Règles de sécurité
-- Le paramètre historique `TOKEN` n'est pas une preuve d'identité.
-- Aucune clé `service_role` dans le navigateur ni dans Git.
-- Ne pas importer les anciens hashes de mots de passe, sessions ou challenges dans Supabase Auth.
-- Ne pas rendre accessibles directement les tables de staging JSONB.
-- Les actions d'administration doivent vérifier le rôle côté serveur, pas seulement l'existence d'une session.
-- Garder le dépôt privé : le SQL d'import peut contenir des données personnelles.
+Limites connues :
+- Les pièces jointes de publications ne sont pas encore prises en charge par la nouvelle route.
+- Les notifications et journaux d'audit correspondants ne sont pas encore portés.
+- La création de compte, la vérification e-mail, la connexion et la récupération de mot de passe doivent être migrées vers Supabase Auth avant toute bascule d'authentification.
+- La promotion initiale d'un compte en administrateur doit être réalisée de manière contrôlée dans Supabase, jamais depuis le navigateur.
+- Les identifiants de groupe historiques et les nouveaux UUID ne sont pas encore reliés par une migration de données.
 
-## Mise en route
-1. Créer les variables Vercel à partir de `.env.example`.
-2. Installer les dépendances avec `npm install` et générer/committer `package-lock.json`.
-3. Vérifier `/api/health`.
-4. Migrer les domaines par lots avec schéma normalisé, RLS et tests de parité.
-5. N'activer `window.GB_RPC_MODE = "supabase"` qu'après validation complète du lot correspondant et seulement quand le pont sait router les actions migrées et non migrées sans perte de fonctionnalité.
+## Sécurité
+- Le jeton Apps Script historique n'est jamais considéré comme une preuve d'identité Supabase.
+- Aucune clé `service_role`, aucun mot de passe, hash, token ou secret dans le dépôt.
+- Les tables staging `legacy_payload` restent séparées des nouvelles tables relationnelles.
+- Les anciennes sessions et challenges ne doivent pas être importés dans Supabase Auth.
+- Le dépôt doit rester privé car les scripts d'import peuvent contenir des données personnelles.
 
-Ne pas fusionner dans `main` ni promouvoir sur Vercel avant validation de l'interface et du plan de retour arrière.
+## Vérifications restant à faire
+- Confirmer la réussite du workflow GitHub Actions et du build Vercel.
+- Configurer les variables Supabase côté Vercel, sans exposer de clé secrète.
+- Créer et tester un compte Supabase Auth.
+- Tester les règles RLS avec des comptes membre et administrateur.
+- Comparer les retours RPC avec l'interface historique.
+- Migrer les fonctionnalités restantes par lots, avec tests de non-régression.
+
+Ne pas fusionner cette branche dans `main` et ne pas activer le mode Supabase dans l'interface de production tant que les tests de parité et le plan de retour arrière ne sont pas validés.
