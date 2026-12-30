@@ -84,7 +84,7 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
       const {data,error}=await s.from("core_posts").select("id,group_id,author_id,body,status,parent_id,pinned,created_at,edited_at").eq("group_id",groupId).in("status",["ACTIVE","PENDING_REVIEW"]).order("created_at",{ascending:true}).limit(100);
       if(error) throw new Error(error.message);
       const posts=data||[], ids=posts.map(p=>p.author_id);
-      const {data:authors}=ids.length?await s.from("core_profiles").select("id,display_name").in("id",ids):{data:[]};
+      const {data:authors}=ids.length?await s.from("core_public_profiles").select("id,display_name").in("id",ids):{data:[]};
       const {data:reactions}=posts.length?await s.from("core_reactions").select("post_id,user_id,emoji").in("post_id",posts.map(p=>p.id)):{data:[]};
       return posts.filter(p=>p.status==="ACTIVE"||p.author_id===uid).map(p=>{
         const rs=(reactions||[]).filter(r=>r.post_id===p.id), counts:Record<string,number>={};
