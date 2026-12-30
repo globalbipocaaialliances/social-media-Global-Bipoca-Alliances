@@ -7,7 +7,7 @@ import { executeEventsRpc } from "@/lib/rpc/events";
 export const dynamic = "force-dynamic";
 type RpcBody = { name: string; args: unknown[] };
 const MIGRATED = new Set([
-  "getAppState", "startEmailVerification", "verifyEmailCode", "loginWithPassword", "logout", "changePassword", "setNewPassword", "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
+  "getAppState", "getAdminData", "setAdmin", "startEmailVerification", "verifyEmailCode", "loginWithPassword", "logout", "changePassword", "setNewPassword", "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
   "joinGroup", "leaveGroup", "getGroupFeed", "createGroupPost",
   "toggleReaction", "createGroup", "reviewGroupAccessRequest", "getDirectory", "getConversations", "startConversation",
   "getDirectMessages", "sendDirectMessage", "sendAdminMessage", "getMyAdminMessages",
@@ -37,6 +37,36 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
     return executeEventsRpc(s, uid, name, a);
   }
   switch (name) {
+    case "getAdminData": {
+      const p=await profile();
+      if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const [{data:users,error:ue},{data:groups,error:ge},{data:posts,error:pe}]=await Promise.all([
+        s.from("core_profiles").select("id,email,display_name,first_name,last_name,account_status,platform_role,plan,whatsapp_phone").order("created_at",{ascending:false}).limit(1000),
+        s.from("core_groups").select("id,name,description,status").eq("status","ACTIVE").order("name"),
+        s.from("core_posts").select("id,group_id,author_id,body,status,created_at").eq("status","PENDING_REVIEW").order("created_at",{ascending:false}).limit(200)
+      ]);
+      if(ue) throw new Error(ue.message); if(ge) throw new Error(ge.message); if(pe) throw new Error(pe.message);
+      const groupIds=[...new Set((posts||[]).map(x=>x.group_id))], authorIds=[...new Set((posts||[]).map(x=>x.author_id))];
+      const [{data:postGroups},{data:authors}]=await Promise.all([
+        groupIds.length?s.from("core_groups").select("id,name").in("id",groupIds):Promise.resolve({data:[]}),
+        authorIds.length?s.from("core_public_profiles").select("id,display_name").in("id",authorIds):Promise.resolve({data:[]})
+      ]);
+      const active=(users||[]).filter(x=>x.account_status==="ACTIVE").length;
+      return {
+        users:(users||[]).map(x=>({id:x.id,name:x.display_name||[x.first_name,x.last_name].filter(Boolean).join(" ")||x.email,email:x.email,status:x.account_status,isAdmin:x.platform_role==="ADMIN",owner:false,hasAvatar:false,plan:x.plan,phone:x.whatsapp_phone})),
+        groups:groups||[],
+        pendingPosts:(posts||[]).map(x=>({id:x.id,body:x.body,authorName:authors?.find(a=>a.id===x.author_id)?.display_name||"Membre",groupName:postGroups?.find(g=>g.id===x.group_id)?.name||"Groupe",attachments:[]})),
+        adminMessages:[],reports:[],pendingHours:[],
+        stats:{members:active,pending:(users||[]).filter(x=>x.account_status==="PENDING").length,groups:(groups||[]).length,posts:0,reports:0}
+      };
+    }
+    case "setAdmin": {
+      const targetId=textArg(a[0],80), makeAdmin=a[1]===true;
+      if(!targetId) throw new Error("Utilisateur cible manquant.");
+      const {error}=await s.rpc("core_set_platform_admin",{p_user:targetId,p_make_admin:makeAdmin});
+      if(error) throw new Error(error.message);
+      return {ok:true,isAdmin:makeAdmin};
+    }
     case "getMyProfile": {
       const p = await profile();
       return { id:p.id, firstName:p.first_name, lastName:p.last_name, name:p.display_name,
