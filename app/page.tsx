@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type SessionUser = { email?: string };
@@ -26,16 +27,18 @@ export default function HomePage() {
   const supabase = createSupabaseBrowserClient();
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
+    supabase.auth.getUser().then(({ data }: { data: { user: User | null } }) => {
       if (data.user) setUser({ email: data.user.email });
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ? { email: session.user.email } : null);
-    });
+    const { data } = supabase.auth.onAuthStateChange(
+      (_event: AuthChangeEvent, session: Session | null) => {
+        setUser(session?.user ? { email: session.user.email } : null);
+      },
+    );
     return () => data.subscription.unsubscribe();
   }, [supabase]);
 
-  async function sendCode(event: FormEvent) {
+  async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setNotice("");
     const { error } = await supabase.auth.signInWithOtp({
@@ -47,7 +50,7 @@ export default function HomePage() {
     else { setSent(true); setNotice("Code envoyé. Vérifiez votre boîte e-mail."); }
   }
 
-  async function verifyCode(event: FormEvent) {
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setNotice("");
     const { error } = await supabase.auth.verifyOtp({
