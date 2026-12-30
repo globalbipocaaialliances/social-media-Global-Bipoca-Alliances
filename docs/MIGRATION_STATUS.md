@@ -37,6 +37,7 @@ Limites connues :
 - Les profils des autres membres sont lus via une vue limitée aux champs publics ; les numéros WhatsApp, dates de naissance et autres champs privés ne sont pas exposés par cette vue.
 - Les appels et réunions ouvrent Jitsi Meet ; aucun média temps réel propriétaire n’a été migré.
 - Les anciennes conversations et messages ne sont pas encore importés ; la parité des identifiants historiques reste à faire.
+- Les anciens sondages, votes et opportunités ne sont pas encore importés.
 
 ## Sécurité
 - Le jeton Apps Script historique n'est jamais considéré comme une preuve d'identité Supabase.
