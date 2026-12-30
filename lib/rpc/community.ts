@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const tx=(v:unknown,n=5000)=>typeof v==="string"?v.trim().slice(0,n):"";
-const bad=(m:string):never=>{throw new Error(m);};
+function bad(m:string): never { throw new Error(m); }
 
 export async function executeCommunityRpc(s:SupabaseClient,uid:string,name:string,a:unknown[]):Promise<unknown>{
  const profile=async()=>{const {data,error}=await s.from("core_profiles").select("id,platform_role,region,account_status").eq("id",uid).single();if(error||!data||data.account_status!=="ACTIVE")bad("Profil actif introuvable.");return data;};
