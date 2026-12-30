@@ -64,7 +64,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       await s.from("core_conversations").update({updated_at:m.created_at,last_message_at:m.created_at}).eq("id",cid);
       const {data:peers}=await s.from("core_conversation_participants").select("user_id").eq("conversation_id",cid).neq("user_id",uid);
       const {data:sender}=await s.from("core_profiles").select("display_name").eq("id",uid).single();
-      for(const x of peers||[])await s.from("core_notifications").insert({user_id:x.user_id,type:"MESSAGE",title:"💬 "+(sender?.display_name||"Nouveau message"),body:body.slice(0,200)});
+      for(const x of peers||[]){const {error:ne}=await s.rpc("core_emit_notification",{p_user:x.user_id,p_type:"MESSAGE",p_title:"💬 "+(sender?.display_name||"Nouveau message"),p_body:body.slice(0,200),p_context:"conversation",p_context_id:cid});if(ne)fail(ne.message);}
       return {ok:true,id:m.id};
     }
     case "sendAdminMessage":{
@@ -81,7 +81,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       const id=txt(a[0],100),reply=txt(a[1],2000),p=await profile();if(p.platform_role!=="ADMIN")fail("Action réservée à un administrateur.");if(!reply)fail("Écrivez une réponse.");
       const {data:m,error:me}=await s.from("core_admin_messages").select("id,user_id").eq("id",id).maybeSingle();if(me||!m)fail("Message introuvable.");
       const {error}=await s.from("core_admin_messages").update({status:"ANSWERED",reply,replied_at:new Date().toISOString()}).eq("id",id);if(error)fail(error.message);
-      await s.from("core_notifications").insert({user_id:m.user_id,type:"ADMIN",title:"📩 Réponse de l’administration",body:reply.slice(0,200)});return {ok:true};
+      const {error:ne}=await s.rpc("core_emit_notification",{p_user:m.user_id,p_type:"ADMIN",p_title:"📩 Réponse de l’administration",p_body:reply.slice(0,200),p_context:"admin_message",p_context_id:id});if(ne)fail(ne.message);return {ok:true};
     }
     case "getNotifications":{
       const {data,error}=await s.from("core_notifications").select("id,type,title,body,created_at,read_at").eq("user_id",uid).order("created_at",{ascending:false}).limit(30);if(error)fail(error.message);
@@ -100,7 +100,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       const room="BIPOCA-"+crypto.randomUUID().replace(/-/g,"").slice(0,16);
       const {data:c,error}=await s.from("core_meetings").insert({group_id:gid,title,room,starts_at:start?.toISOString()||null,created_by:uid}).select("id").single();if(error)fail(error.message);
       const {data:members}=await s.from("core_memberships").select("user_id").eq("group_id",gid).eq("status","ACTIVE").neq("user_id",uid);
-      for(const x of members||[])await s.from("core_notifications").insert({user_id:x.user_id,type:"MEETING",title:"📹 "+title,body:"Une réunion de groupe est programmée."});
+      for(const x of members||[]){const {error:ne}=await s.rpc("core_emit_notification",{p_user:x.user_id,p_type:"MEETING",p_title:"📹 "+title,p_body:"Une réunion de groupe est programmée.",p_context:"meeting",p_context_id:c.id});if(ne)fail(ne.message);}
       return {ok:true,id:c.id};
     }
     case "getMeetings":{
@@ -123,7 +123,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       const {count,error:ce}=await s.from("core_calls").select("id",{count:"exact",head:true}).eq("caller_id",uid).gte("created_at",new Date(Date.now()-3600000).toISOString());if(ce)fail(ce.message);if((count||0)>=10)fail("Trop d’appels en une heure. Réessayez plus tard.");
       const room="BIPOCA-call-"+crypto.randomUUID().replace(/-/g,"").slice(0,16),{data:c,error}=await s.from("core_calls").insert({caller_id:uid,callee_id:other,call_type:type,room}).select("id").single();if(error)fail(error.message);
       const {data:p}=await s.from("core_profiles").select("display_name").eq("id",uid).single();
-      await s.from("core_notifications").insert({user_id:other,type:"CALL",title:"📞 "+(p?.display_name||"Appel entrant")+(type==="video"?" (appel vidéo)":" (appel vocal)"),body:"Appel entrant"});
+      const {error:ne}=await s.rpc("core_emit_notification",{p_user:other,p_type:"CALL",p_title:"📞 "+(p?.display_name||"Appel entrant")+(type==="video"?" (appel vidéo)":" (appel vocal)"),p_body:"Appel entrant",p_context:"call",p_context_id:c.id});if(ne)fail(ne.message);
       return {id:c.id,url:"https://meet.jit.si/"+room+(type==="voice"?"#config.startWithVideoMuted=true":"")};
     }
     case "respondCall":{
