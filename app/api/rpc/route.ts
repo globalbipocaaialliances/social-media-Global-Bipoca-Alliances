@@ -7,7 +7,7 @@ import { executeEventsRpc } from "@/lib/rpc/events";
 export const dynamic = "force-dynamic";
 type RpcBody = { name: string; args: unknown[] };
 const MIGRATED = new Set([
-  "getAppState", "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
+  "getAppState", "startEmailVerification", "verifyEmailCode", "loginWithPassword", "logout", "changePassword", "setNewPassword", "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
   "joinGroup", "leaveGroup", "getGroupFeed", "createGroupPost",
   "toggleReaction", "createGroup", "reviewGroupAccessRequest", "getDirectory", "getConversations", "startConversation",
   "getDirectMessages", "sendDirectMessage", "sendAdminMessage", "getMyAdminMessages",
@@ -154,7 +154,40 @@ export async function POST(request: Request) {
   const {name,args}=body as RpcBody;
   if(!MIGRATED.has(name)) return fail(`L'action "${name}" n’est pas encore migrée vers Supabase.`,501,"RPC_NOT_MIGRATED");
   try {
-    const s=await createSupabaseServerClient(), {data,error}=await s.auth.getUser();
+    const s=await createSupabaseServerClient();
+    if(name==="startEmailVerification") {
+      const email=textArg(args[0],254).toLowerCase();
+      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return fail("Adresse e-mail invalide.",400,"INVALID_EMAIL");
+      const {error}=await s.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
+      if(error) return fail(error.message,400,"EMAIL_OTP_ERROR");
+      return NextResponse.json({result:{ok:true}},{headers:{"Cache-Control":"no-store"}});
+    }
+    if(name==="verifyEmailCode") {
+      const email=textArg(args[0],254).toLowerCase(), token=textArg(args[1],12);
+      const {error}=await s.auth.verifyOtp({email,token,type:"email"});
+      if(error) return fail(error.message,400,"INVALID_EMAIL_CODE");
+      return NextResponse.json({result:{ok:true}},{headers:{"Cache-Control":"no-store"}});
+    }
+    if(name==="loginWithPassword") {
+      const email=textArg(args[0],254).toLowerCase(), password=typeof args[1]==="string"?args[1]:"";
+      const {error}=await s.auth.signInWithPassword({email,password});
+      if(error) return fail("Identifiants invalides.",401,"LOGIN_FAILED");
+      return NextResponse.json({result:{ok:true}},{headers:{"Cache-Control":"no-store"}});
+    }
+    if(name==="logout") {
+      const {error}=await s.auth.signOut();
+      if(error) return fail(error.message,400,"LOGOUT_FAILED");
+      return NextResponse.json({result:{ok:true}},{headers:{"Cache-Control":"no-store"}});
+    }
+    const {data,error}=await s.auth.getUser();
+    if(name==="changePassword"||name==="setNewPassword") {
+      if(error||!data.user) return fail("Authentification requise.",401,"UNAUTHENTICATED");
+      const password=typeof args[name==="changePassword"?1:0]==="string"?String(args[name==="changePassword"?1:0]):"";
+      if(password.length<10) return fail("Le mot de passe doit contenir au moins 10 caractères.",400,"WEAK_PASSWORD");
+      const {error:pe}=await s.auth.updateUser({password});
+      if(pe) return fail(pe.message,400,"PASSWORD_UPDATE_FAILED");
+      return NextResponse.json({result:{ok:true}},{headers:{"Cache-Control":"no-store"}});
+    }
     if(name==="getAppState") {
       if(error||!data.user) return NextResponse.json({result:{accountState:"VERIFY_EMAIL",groups:[]}},{headers:{"Cache-Control":"no-store"}});
       const {data:p}=await s.from("core_profiles").select("id,email,display_name,account_status,platform_role").eq("id",data.user.id).maybeSingle();
