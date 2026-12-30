@@ -42,3 +42,8 @@ After confirming the staging schema is present, run the SQL file in the Supabase
 - `migration/frontend_rpc_adapter.js` contains the isolated replacement for the existing `rpc()` transport function. It is intentionally not inserted into the original frontend yet.
 - `migration/source_integrity.json` records SHA-256 hashes and byte sizes of the preserved source files.
 - The original frontend remains untouched. The adapter must only be activated after the replacement `/api/rpc` implements and passes compatibility tests for the complete action registry.
+
+
+## Audit de migration (30 décembre 2026)
+
+Un audit de parité entre le backend Apps Script d'origine et la route Next.js est disponible dans [`migration/audit-backend-parity-20261230.md`](migration/audit-backend-parity-20261230.md). Il identifie les actions non migrées, les lacunes fonctionnelles et les conditions bloquantes avant bascule DNS. Le statut actuel est **NO-GO** pour la production.
