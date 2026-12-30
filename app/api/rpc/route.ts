@@ -2,116 +2,141 @@ import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
-
-const PUBLIC_ACTIONS = new Set([
-  "getPublicInfo",
-  "getPublicGroups",
-  "getImpact",
-  "verifyCertificate",
+type RpcBody = { name: string; args: unknown[] };
+const MIGRATED = new Set([
+  "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
+  "joinGroup", "leaveGroup", "getGroupFeed", "createGroupPost",
+  "toggleReaction", "createGroup", "reviewGroupAccessRequest",
 ]);
+const textArg = (v: unknown, n = 5000) => typeof v === "string" ? v.trim().slice(0, n) : "";
+const fail = (error: string, status: number, code: string) =>
+  NextResponse.json({ error, code }, { status, headers: { "Cache-Control": "no-store" } });
 
-const ACTIONS_NOT_YET_MIGRATED = new Set([
-  "getAppState", "logout", "startEmailVerification", "verifyEmailCode",
-  "registerAccount", "acceptInvite", "getPublicGroups", "joinGroup",
-  "requestGroupAccess", "getGroupAccessRequests", "reviewGroupAccessRequest",
-  "leaveGroup", "getGroupFeed", "createGroupPost", "editPost",
-  "getAttachmentData", "toggleReaction", "reportPost", "getDirectory",
-  "getConversations", "startConversation", "getDirectMessages",
-  "sendDirectMessage", "sendAdminMessage", "getMyAdminMessages",
-  "createGroup", "createInvite", "getAdminData", "adminRemovePost",
-  "reviewGroupMediaPost", "setUserStatus", "addBlockedContact",
-  "removeBlockedContact", "reviewReport", "replyAdminMessage",
-  "getMyProfile", "updateProfile", "updateGroup", "archiveGroup",
-  "getGroupMembers", "removeMember", "setAdmin", "setAvatar",
-  "removeAvatar", "adminRemoveAvatar", "getAvatars", "askAssistant",
-  "createMeeting", "getMeetings", "endMeeting", "createAnnouncement",
-  "getAnnouncements", "deleteAnnouncement", "getSupportInfo", "startCall",
-  "respondCall", "pollNews", "getNotifications", "markNotificationsRead",
-  "unreadCount", "loginWithPassword", "changePassword", "setNewPassword",
-  "searchMembers", "blockMember", "unblockMember", "getBlocked",
-  "deleteOwnPost", "getGroupInfo", "setGroupMute", "createPoll", "getPolls",
-  "votePoll", "closePoll", "createOpportunity", "getOpportunities",
-  "closeOpportunity", "reviewOpportunity", "getMySessions", "revokeSession",
-  "labelSession", "exportMyData", "deleteMyAccount", "getAuditLog",
-  "createEvent", "getEvents", "rsvpEvent", "cancelEvent",
-  "getEventAttendees", "getBadges", "getLeaderboard", "pinPost",
-  "toggleFavorite", "getFavorites", "searchAll", "translateText",
-  "getPublicInfo", "getImpact", "getSiteSettings", "saveSiteSettings",
-  "logHours", "adminLogHours", "getMyHours", "reviewHours",
-  "generateCertificate", "verifyCertificate", "addResource", "getResources",
-  "getResourceFile", "deleteResource", "backupNow", "getBackups",
-  "getMatches", "createSurvey", "getSurveys", "submitSurvey",
-  "getSurveyResults", "closeSurvey", "warnUser", "getWarnings",
-  "getMemberCard", "ackCommunityAnnouncement", "cancelCommunityPost",
-  "communityAI", "communityDocuments", "communityHome",
-  "communityMediaSearch", "communityReaders", "communityScheduled",
-  "communityStatusFile", "communityStatuses", "communitySummary",
-  "communityTasks", "communityTyping", "editCommunityTask",
-  "getBannerTranslations", "removeCommunityStatus", "saveCommunityStatus",
-  "saveCommunityTask", "scheduleCommunityPost", "updateCommunityTask",
-]);
+async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>, uid: string, name: string, a: unknown[]) {
+  const profile = async () => {
+    const { data, error } = await s.from("core_profiles").select("*").eq("id", uid).single();
+    if (error || !data || data.account_status !== "ACTIVE") throw new Error("Profil actif introuvable.");
+    return data;
+  };
+  switch (name) {
+    case "getMyProfile": {
+      const p = await profile();
+      return { id:p.id, firstName:p.first_name, lastName:p.last_name, name:p.display_name,
+        email:p.email, birthDate:p.birth_date||"", gender:p.gender, country:p.country,
+        region:p.region, city:p.city, bio:p.bio, discoverable:p.discoverable,
+        phone:p.whatsapp_phone, optIn:!!p.whatsapp_opt_in_at, plan:p.plan,
+        hasPassword:true, skills:"", interests:"", mentoring:"" };
+    }
+    case "updateProfile": {
+      const f = (a[0] || {}) as Record<string, unknown>;
+      const first=textArg(f.firstName,40), last=textArg(f.lastName,40), phone=textArg(f.whatsappPhone,24);
+      if(first.length<2||last.length<2) throw new Error("Saisissez votre prénom et votre nom (2 caractères minimum chacun).");
+      if(phone&&!/^\\+?[0-9 ()-]{7,24}$/.test(phone)) throw new Error("Le numéro WhatsApp n’a pas un format valide.");
+      if(phone&&f.whatsappOptIn!==true) throw new Error("Cochez le consentement WhatsApp ou retirez le numéro.");
+      const displayName=(first+" "+last).slice(0,80);
+      const {error}=await s.from("core_profiles").update({
+        display_name:displayName,first_name:first,last_name:last,birth_date:textArg(f.birthDate,10)||null,
+        gender:textArg(f.gender,30),country:textArg(f.country,100),region:textArg(f.region,100),
+        city:textArg(f.city,100),bio:textArg(f.bio,200),discoverable:f.discoverable===true,
+        whatsapp_phone:phone,whatsapp_opt_in_at:phone?new Date().toISOString():null,updated_at:new Date().toISOString()
+      }).eq("id",uid);
+      if(error) throw new Error(error.message);
+      return {ok:true,displayName};
+    }
+    case "getPublicGroups": {
+      const {data,error}=await s.from("core_groups").select("id,name,description,parent_id").eq("status","ACTIVE").order("name");
+      if(error) throw new Error(error.message);
+      const {data:m}=await s.from("core_memberships").select("group_id").eq("user_id",uid).eq("status","ACTIVE");
+      const {data:r}=await s.from("core_group_access_requests").select("group_id").eq("user_id",uid).eq("status","PENDING");
+      const members=new Set((m||[]).map(x=>x.group_id)), pending=new Set((r||[]).map(x=>x.group_id));
+      return (data||[]).map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||"",member:members.has(g.id),pending:pending.has(g.id),canReview:false}));
+    }
+    case "requestGroupAccess":
+    case "joinGroup": {
+      const groupId=textArg(a[0],100), message=name==="requestGroupAccess"?textArg(a[1],500):"";
+      const {data:g}=await s.from("core_groups").select("id").eq("id",groupId).eq("status","ACTIVE").maybeSingle();
+      if(!g) throw new Error("Groupe introuvable.");
+      const {data:m}=await s.from("core_memberships").select("id").eq("group_id",groupId).eq("user_id",uid).eq("status","ACTIVE").maybeSingle();
+      if(m) return {ok:true,member:true};
+      const {data:existing}=await s.from("core_group_access_requests").select("id").eq("group_id",groupId).eq("user_id",uid).eq("status","PENDING").maybeSingle();
+      if(existing) return {ok:true,pending:true};
+      const {error}=await s.from("core_group_access_requests").insert({group_id:groupId,user_id:uid,message,status:"PENDING"});
+      if(error) throw new Error(error.message);
+      return {ok:true,pending:true};
+    }
+    case "leaveGroup": {
+      const p=await profile(); if(p.platform_role==="ADMIN") throw new Error("L’administrateur ne peut pas quitter un groupe.");
+      const {error}=await s.from("core_memberships").update({status:"LEFT"}).eq("group_id",textArg(a[0],100)).eq("user_id",uid).eq("status","ACTIVE");
+      if(error) throw new Error(error.message); return {ok:true};
+    }
+    case "getGroupFeed": {
+      const groupId=textArg(a[0],100);
+      const {data:m}=await s.from("core_memberships").select("id").eq("group_id",groupId).eq("user_id",uid).eq("status","ACTIVE").maybeSingle();
+      if(!m) throw new Error("Vous devez rejoindre ce sous-groupe pour consulter ses échanges.");
+      const {data,error}=await s.from("core_posts").select("id,group_id,author_id,body,status,parent_id,pinned,created_at,edited_at").eq("group_id",groupId).in("status",["ACTIVE","PENDING_REVIEW"]).order("created_at",{ascending:true}).limit(100);
+      if(error) throw new Error(error.message);
+      const posts=data||[], ids=posts.map(p=>p.author_id);
+      const {data:authors}=ids.length?await s.from("core_profiles").select("id,display_name").in("id",ids):{data:[]};
+      const {data:reactions}=posts.length?await s.from("core_reactions").select("post_id,user_id,emoji").in("post_id",posts.map(p=>p.id)):{data:[]};
+      return posts.filter(p=>p.status==="ACTIVE"||p.author_id===uid).map(p=>{
+        const rs=(reactions||[]).filter(r=>r.post_id===p.id), counts:Record<string,number>={};
+        rs.forEach(r=>counts[r.emoji]=(counts[r.emoji]||0)+1);
+        return {id:p.id,groupId:p.group_id,conversationId:"",parentId:p.parent_id||"",body:p.body,deleted:false,pinned:p.pinned,status:p.status,createdAt:p.created_at,editedAt:p.edited_at||"",authorId:p.author_id,authorName:authors?.find(x=>x.id===p.author_id)?.display_name||"Membre",mine:p.author_id===uid,attachments:[],reactions:counts,myReactions:rs.filter(r=>r.user_id===uid).map(r=>r.emoji)};
+      });
+    }
+    case "createGroupPost": {
+      const groupId=textArg(a[0],100), body=textArg(a[1],5000), parentId=textArg(a[3],100);
+      if(!body) throw new Error("Écrivez un message.");
+      if(Array.isArray(a[2])&&a[2].length) throw new Error("Les pièces jointes ne sont pas encore activées dans la nouvelle API.");
+      const {data:m}=await s.from("core_memberships").select("id").eq("group_id",groupId).eq("user_id",uid).eq("status","ACTIVE").maybeSingle();
+      if(!m) throw new Error("Vous devez être membre du sous-groupe.");
+      const {data,error}=await s.from("core_posts").insert({group_id:groupId,author_id:uid,body,parent_id:parentId||null,status:"ACTIVE"}).select("id").single();
+      if(error) throw new Error(error.message); return {ok:true,id:data.id};
+    }
+    case "toggleReaction": {
+      const postId=textArg(a[0],100), emoji=textArg(a[1],16);
+      const {data:old}=await s.from("core_reactions").select("id").eq("post_id",postId).eq("user_id",uid).eq("emoji",emoji).maybeSingle();
+      if(old){const {error}=await s.from("core_reactions").delete().eq("id",old.id);if(error)throw new Error(error.message);return {active:false};}
+      const {error}=await s.from("core_reactions").insert({post_id:postId,user_id:uid,emoji});
+      if(error)throw new Error(error.message);return {active:true};
+    }
+    case "createGroup": {
+      const d=(a[0]||{}) as Record<string,unknown>, p=await profile();
+      if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const name=textArg(d.name,80), description=textArg(d.description,500);
+      if(name.length<2) throw new Error("Le nom doit faire au moins 2 caractères.");
+      const {data:g,error}=await s.from("core_groups").insert({name,description,parent_id:textArg(d.parentId,100)||null,created_by:uid}).select("id").single();
+      if(error)throw new Error(error.message);
+      const {error:me}=await s.from("core_memberships").insert({user_id:uid,group_id:g.id,role:"ADMIN",status:"ACTIVE"});
+      if(me)throw new Error(me.message);return {ok:true,id:g.id};
+    }
+    case "reviewGroupAccessRequest": {
+      const id=textArg(a[0],100), approve=a[1]===true, note=textArg(a[2],500);
+      const {data:r}=await s.from("core_group_access_requests").select("id,group_id,user_id").eq("id",id).eq("status","PENDING").maybeSingle();
+      if(!r)throw new Error("Cette demande n’est plus en attente.");
+      const p=await profile();
+      if(p.platform_role!=="ADMIN"){
+        const {data:manager}=await s.from("core_memberships").select("id").eq("group_id",r.group_id).eq("user_id",uid).eq("role","ADMIN").eq("status","ACTIVE").maybeSingle();
+        if(!manager)throw new Error("Vous n’êtes pas autorisé à examiner cette demande.");
+      }
+      if(approve){const {error}=await s.from("core_memberships").upsert({user_id:r.user_id,group_id:r.group_id,role:"MEMBER",status:"ACTIVE"},{onConflict:"user_id,group_id"});if(error)throw new Error(error.message);}
+      const {error}=await s.from("core_group_access_requests").update({status:approve?"APPROVED":"REJECTED",reviewed_by:uid,reviewed_at:new Date().toISOString(),review_note:note}).eq("id",id).eq("status","PENDING");
+      if(error)throw new Error(error.message);return {ok:true,approved:approve};
+    }
+    default: throw new Error("Action RPC non migrée.");
+  }
+}
 
 export async function POST(request: Request) {
   let body: unknown;
-
+  try { body=await request.json(); } catch { return fail("Corps JSON invalide.",400,"INVALID_JSON"); }
+  if(!body||typeof body!=="object"||!("name" in body)||typeof body.name!=="string"||!("args" in body)||!Array.isArray(body.args)) return fail("Format RPC invalide.",400,"INVALID_RPC");
+  const {name,args}=body as RpcBody;
+  if(!MIGRATED.has(name)) return fail(`L'action "${name}" n’est pas encore migrée vers Supabase.`,501,"RPC_NOT_MIGRATED");
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Corps JSON invalide." }, { status: 400 });
-  }
-
-  if (
-    !body ||
-    typeof body !== "object" ||
-    !("name" in body) ||
-    typeof body.name !== "string" ||
-    !body.name.trim() ||
-    !("args" in body) ||
-    !Array.isArray(body.args)
-  ) {
-    return NextResponse.json(
-      { error: "Format RPC invalide : name et args sont obligatoires." },
-      { status: 400 }
-    );
-  }
-
-  const { name, args } = body as { name: string; args: unknown[] };
-
-  if (!ACTIONS_NOT_YET_MIGRATED.has(name)) {
-    return NextResponse.json(
-      { error: "Action RPC inconnue.", code: "UNKNOWN_RPC_ACTION" },
-      { status: 404 }
-    );
-  }
-
-  // TOKEN from the former Apps Script app is deliberately not trusted.
-  if (!PUBLIC_ACTIONS.has(name)) {
-    try {
-      const supabase = await createSupabaseServerClient();
-      const { data, error } = await supabase.auth.getUser();
-
-      if (error || !data.user) {
-        return NextResponse.json(
-          { error: "Authentification requise.", code: "UNAUTHENTICATED" },
-          { status: 401 }
-        );
-      }
-    } catch {
-      return NextResponse.json(
-        { error: "Configuration Supabase manquante côté serveur." },
-        { status: 503 }
-      );
-    }
-  }
-
-  // Fail closed: no legacy action is reported as migrated until its
-  // Supabase implementation, authorization rules and response parity tests exist.
-  return NextResponse.json(
-    {
-      error: `L'action "${name}" est reconnue mais pas encore migrée vers Supabase.`,
-      code: "RPC_NOT_MIGRATED",
-      action: name,
-    },
-    { status: 501, headers: { "Cache-Control": "no-store" } }
-  );
+    const s=await createSupabaseServerClient(), {data,error}=await s.auth.getUser();
+    if(error||!data.user)return fail("Authentification requise.",401,"UNAUTHENTICATED");
+    const result=await execute(s,data.user.id,name,args);
+    return NextResponse.json({result},{headers:{"Cache-Control":"no-store"}});
+  } catch(e) { return fail(e instanceof Error?e.message:"Erreur serveur.",400,"RPC_ERROR"); }
 }
