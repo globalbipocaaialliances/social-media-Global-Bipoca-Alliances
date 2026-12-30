@@ -81,9 +81,9 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
       const groupId=textArg(a[0],100);
       const {data:m}=await s.from("core_memberships").select("id").eq("group_id",groupId).eq("user_id",uid).eq("status","ACTIVE").maybeSingle();
       if(!m) throw new Error("Vous devez rejoindre ce sous-groupe pour consulter ses échanges.");
-      const {data,error}=await s.from("core_posts").select("id,group_id,author_id,body,status,parent_id,pinned,created_at,edited_at").eq("group_id",groupId).in("status",["ACTIVE","PENDING_REVIEW"]).order("created_at",{ascending:true}).limit(100);
+      const {data,error}=await s.from("core_posts").select("id,group_id,author_id,body,status,parent_id,pinned,created_at,edited_at").eq("group_id",groupId).in("status",["ACTIVE","PENDING_REVIEW"]).order("created_at",{ascending:false}).limit(100);
       if(error) throw new Error(error.message);
-      const posts=data||[], ids=posts.map(p=>p.author_id);
+      const posts=(data||[]).slice().reverse(), ids=posts.map(p=>p.author_id);
       const {data:authors}=ids.length?await s.from("core_public_profiles").select("id,display_name").in("id",ids):{data:[]};
       const {data:reactions}=posts.length?await s.from("core_reactions").select("post_id,user_id,emoji").in("post_id",posts.map(p=>p.id)):{data:[]};
       return posts.filter(p=>p.status==="ACTIVE"||p.author_id===uid).map(p=>{
@@ -103,6 +103,7 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
     }
     case "toggleReaction": {
       const postId=textArg(a[0],100), emoji=textArg(a[1],16);
+      if(!["👍","❤️","😂","👏","🙏"].includes(emoji)) throw new Error("Réaction non prise en charge.");
       const {data:old}=await s.from("core_reactions").select("id").eq("post_id",postId).eq("user_id",uid).eq("emoji",emoji).maybeSingle();
       if(old){const {error}=await s.from("core_reactions").delete().eq("id",old.id);if(error)throw new Error(error.message);return {active:false};}
       const {error}=await s.from("core_reactions").insert({post_id:postId,user_id:uid,emoji});
