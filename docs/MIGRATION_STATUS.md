@@ -17,6 +17,10 @@ Le routeur comprend actuellement les actions suivantes :
 - `getPublicGroups`, `requestGroupAccess`, `joinGroup`, `leaveGroup`
 - `getGroupFeed`, `createGroupPost`, `toggleReaction`
 - `createGroup`, `reviewGroupAccessRequest`
+- `getDirectory`, `getConversations`, `startConversation`, `getDirectMessages`, `sendDirectMessage`
+- `sendAdminMessage`, `getMyAdminMessages`, `replyAdminMessage`
+- `getNotifications`, `markNotificationsRead`, `unreadCount`, `pollNews`
+- `createMeeting`, `getMeetings`, `endMeeting`, `startCall`, `respondCall`
 
 Limites connues :
 - Les pièces jointes de publications ne sont pas encore prises en charge par la nouvelle route.
@@ -24,6 +28,14 @@ Limites connues :
 - La création de compte, la vérification e-mail, la connexion et la récupération de mot de passe doivent être migrées vers Supabase Auth avant toute bascule d'authentification.
 - La promotion initiale d'un compte en administrateur doit être réalisée de manière contrôlée dans Supabase, jamais depuis le navigateur.
 - Les identifiants de groupe historiques et les nouveaux UUID ne sont pas encore reliés par une migration de données.
+
+## Messagerie et notifications — limites
+- Les messages privés sont stockés dans des tables distinctes avec participants explicites et RLS.
+- Les conversations privées ne peuvent pas être rejointes librement ; l’ajout d’un participant est limité à l’invitation depuis un participant autorisé.
+- Les notifications inter-comptes passent par une fonction SQL SECURITY DEFINER qui vérifie le contexte de l’événement.
+- Les pièces jointes de messages privés ne sont pas encore migrées.
+- Les appels et réunions ouvrent Jitsi Meet ; aucun média temps réel propriétaire n’a été migré.
+- Les anciennes conversations et messages ne sont pas encore importés ; la parité des identifiants historiques reste à faire.
 
 ## Sécurité
 - Le jeton Apps Script historique n'est jamais considéré comme une preuve d'identité Supabase.
