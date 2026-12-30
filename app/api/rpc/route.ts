@@ -40,13 +40,15 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
     case "getAdminData": {
       const p=await profile();
       if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
-      const [{data:users,error:ue},{data:groups,error:ge},{data:posts,error:pe}]=await Promise.all([
+      const [{data:users,error:ue},{data:groups,error:ge},{data:posts,error:pe},{data:messages,error:me},{count:postCount,error:pcError}]=await Promise.all([
         s.from("core_profiles").select("id,email,display_name,first_name,last_name,account_status,platform_role,plan,whatsapp_phone").order("created_at",{ascending:false}).limit(1000),
         s.from("core_groups").select("id,name,description,status").eq("status","ACTIVE").order("name"),
-        s.from("core_posts").select("id,group_id,author_id,body,status,created_at").eq("status","PENDING_REVIEW").order("created_at",{ascending:false}).limit(200)
+        s.from("core_posts").select("id,group_id,author_id,body,status,created_at").eq("status","PENDING_REVIEW").order("created_at",{ascending:false}).limit(200),
+        s.from("core_admin_messages").select("id,user_id,subject,body,status,reply,created_at,replied_at").order("created_at",{ascending:false}).limit(200),
+        s.from("core_posts").select("id",{count:"exact",head:true}).eq("status","ACTIVE")
       ]);
-      if(ue) throw new Error(ue.message); if(ge) throw new Error(ge.message); if(pe) throw new Error(pe.message);
-      const groupIds=[...new Set((posts||[]).map(x=>x.group_id))], authorIds=[...new Set((posts||[]).map(x=>x.author_id))];
+      if(ue) throw new Error(ue.message); if(ge) throw new Error(ge.message); if(pe) throw new Error(pe.message); if(me) throw new Error(me.message); if(pcError) throw new Error(pcError.message);
+      const groupIds=[...new Set((posts||[]).map(x=>x.group_id))], authorIds=[...new Set([...(posts||[]).map(x=>x.author_id),...(messages||[]).map(x=>x.user_id)])];
       const [{data:postGroups},{data:authors}]=await Promise.all([
         groupIds.length?s.from("core_groups").select("id,name").in("id",groupIds):Promise.resolve({data:[]}),
         authorIds.length?s.from("core_public_profiles").select("id,display_name").in("id",authorIds):Promise.resolve({data:[]})
@@ -56,8 +58,9 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
         users:(users||[]).map(x=>({id:x.id,name:x.display_name||[x.first_name,x.last_name].filter(Boolean).join(" ")||x.email,email:x.email,status:x.account_status,isAdmin:x.platform_role==="ADMIN",owner:false,hasAvatar:false,plan:x.plan,phone:x.whatsapp_phone})),
         groups:groups||[],
         pendingPosts:(posts||[]).map(x=>({id:x.id,body:x.body,authorName:authors?.find(a=>a.id===x.author_id)?.display_name||"Membre",groupName:postGroups?.find(g=>g.id===x.group_id)?.name||"Groupe",attachments:[]})),
-        adminMessages:[],reports:[],pendingHours:[],
-        stats:{members:active,pending:(users||[]).filter(x=>x.account_status==="PENDING").length,groups:(groups||[]).length,posts:0,reports:0}
+        adminMessages:(messages||[]).map(x=>({id:x.id,userId:x.user_id,userName:authors?.find(a=>a.id===x.user_id)?.display_name||"Membre",subject:x.subject,body:x.body,status:x.status,reply:x.reply||"",createdAt:x.created_at,repliedAt:x.replied_at||""})),
+        reports:[],pendingHours:[],
+        stats:{members:active,pending:(users||[]).filter(x=>x.account_status==="PENDING").length,groups:(groups||[]).length,posts:postCount||0,reports:0}
       };
     }
     case "setAdmin": {
