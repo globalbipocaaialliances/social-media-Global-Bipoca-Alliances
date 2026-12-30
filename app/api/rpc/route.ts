@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { executeMessagingRpc } from "@/lib/rpc/messaging";
+import { executeCommunityRpc } from "@/lib/rpc/community";
 
 export const dynamic = "force-dynamic";
 type RpcBody = { name: string; args: unknown[] };
@@ -11,6 +12,8 @@ const MIGRATED = new Set([
   "getDirectMessages", "sendDirectMessage", "sendAdminMessage", "getMyAdminMessages",
   "replyAdminMessage", "getNotifications", "markNotificationsRead", "unreadCount",
   "createMeeting", "getMeetings", "endMeeting", "startCall", "respondCall", "pollNews",
+  "createPoll", "getPolls", "votePoll", "closePoll", "createOpportunity",
+  "getOpportunities", "closeOpportunity", "reviewOpportunity",
 ]);
 const textArg = (v: unknown, n = 5000) => typeof v === "string" ? v.trim().slice(0, n) : "";
 const fail = (error: string, status: number, code: string) =>
@@ -24,6 +27,9 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
   };
   if (["getDirectory","getConversations","startConversation","getDirectMessages","sendDirectMessage","sendAdminMessage","getMyAdminMessages","replyAdminMessage","getNotifications","markNotificationsRead","unreadCount","createMeeting","getMeetings","endMeeting","startCall","respondCall","pollNews"].includes(name)) {
     return executeMessagingRpc(s, uid, name, a);
+  }
+  if (["createPoll","getPolls","votePoll","closePoll","createOpportunity","getOpportunities","closeOpportunity","reviewOpportunity"].includes(name)) {
+    return executeCommunityRpc(s, uid, name, a);
   }
   switch (name) {
     case "getMyProfile": {
