@@ -11,7 +11,7 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
       const gids=(m||[]).map(x=>x.group_id);if(!gids.length)return [];
       const {data:peers,error:e}=await s.from("core_memberships").select("user_id").in("group_id",gids).eq("status","ACTIVE");if(e)fail(e.message);
       const ids=[...new Set((peers||[]).map(x=>x.user_id).filter(x=>x!==uid))];if(!ids.length)return [];
-      const {data:users,error:ue}=await s.from("core_public_profiles").select("id,display_name").in("id",ids).eq("account_status","ACTIVE");if(ue)fail(ue.message);
+      const {data:users,error:ue}=await s.from("core_public_profiles").select("id,display_name").in("id",ids);if(ue)fail(ue.message);
       return (users||[]).map(x=>({id:x.id,name:x.display_name}));
     }
     case "startConversation":{
