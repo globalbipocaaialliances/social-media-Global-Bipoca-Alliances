@@ -48,10 +48,10 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
     case "getDirectMessages":{
       const cid=txt(a[0],100),before=txt(a[1],100);
       const {data:p,error}=await s.from("core_conversation_participants").select("user_id").eq("conversation_id",cid).eq("user_id",uid).maybeSingle();if(error||!p)fail("Conversation inaccessible.");
-      let q=s.from("core_direct_messages").select("id,conversation_id,sender_id,body,status,parent_id,created_at,edited_at").eq("conversation_id",cid).in("status",["ACTIVE","DELETED","PENDING_REVIEW"]).order("created_at").limit(150);
+      let q=s.from("core_direct_messages").select("id,conversation_id,sender_id,body,status,parent_id,created_at,edited_at").eq("conversation_id",cid).in("status",["ACTIVE","DELETED","PENDING_REVIEW"]).order("created_at",{ascending:false}).limit(150);
       if(before){const {data:b}=await s.from("core_direct_messages").select("created_at").eq("id",before).maybeSingle();if(b?.created_at)q=q.lt("created_at",b.created_at);}
       const {data:msgs,error:me}=await q;if(me)fail(me.message);
-      const list=msgs||[],ids=[...new Set(list.map(x=>x.sender_id))],{data:users}=ids.length?await s.from("core_public_profiles").select("id,display_name").in("id",ids):{data:[]};
+      const list=(msgs||[]).slice().reverse(),ids=[...new Set(list.map(x=>x.sender_id))],{data:users}=ids.length?await s.from("core_public_profiles").select("id,display_name").in("id",ids):{data:[]};
       const out=list.filter(x=>x.status!=="PENDING_REVIEW"||x.sender_id===uid).map(x=>({id:x.id,groupId:"",conversationId:cid,parentId:x.parent_id||"",body:x.status==="DELETED"?"":x.body,deleted:x.status==="DELETED",pinned:false,status:x.status,createdAt:x.created_at,editedAt:x.edited_at||"",authorId:x.sender_id,authorName:users?.find(u=>u.id===x.sender_id)?.display_name||"Membre",mine:x.sender_id===uid,attachments:[],reactions:{},myReactions:[],readByPeer:false}));
       if(!before){const {error:e}=await s.from("core_conversation_participants").update({last_read_at:new Date().toISOString()}).eq("conversation_id",cid).eq("user_id",uid);if(e)fail(e.message);}
       return out;
