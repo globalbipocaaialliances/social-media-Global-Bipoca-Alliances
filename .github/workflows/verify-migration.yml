@@ -16,4 +16,9 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npx tsc --noEmit
-      - run: npm run build
+      - name: Build Next.js
+        run: npm run build
+        env:
+          # Build-only placeholders: no database requests are made during compilation.
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
