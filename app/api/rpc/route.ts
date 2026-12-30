@@ -49,7 +49,7 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
       const f = (a[0] || {}) as Record<string, unknown>;
       const first=textArg(f.firstName,40), last=textArg(f.lastName,40), phone=textArg(f.whatsappPhone,24);
       if(first.length<2||last.length<2) throw new Error("Saisissez votre prénom et votre nom (2 caractères minimum chacun).");
-      if(phone&&!/^\\+?[0-9 ()-]{7,24}$/.test(phone)) throw new Error("Le numéro WhatsApp n’a pas un format valide.");
+      if(phone&&!/^\+?[0-9 ()-]{7,24}$/.test(phone)) throw new Error("Le numéro WhatsApp n’a pas un format valide.");
       if(phone&&f.whatsappOptIn!==true) throw new Error("Cochez le consentement WhatsApp ou retirez le numéro.");
       const displayName=(first+" "+last).slice(0,80);
       const {error}=await s.from("core_profiles").update({
