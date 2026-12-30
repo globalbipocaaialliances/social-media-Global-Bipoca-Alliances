@@ -13,7 +13,7 @@ export async function executeEventsRpc(s:SupabaseClient,uid:string,name:string,a
     const {data:m}=await s.from("core_memberships").select("id").eq("group_id",gid).eq("user_id",uid).eq("status","ACTIVE").maybeSingle();if(!m&&p.platform_role!=="ADMIN")bad("Vous devez être membre du groupe.");
    }else if(p.platform_role!=="ADMIN")bad("Seul un administrateur peut créer un événement ouvert à tous.");
    const {data:e,error}=await s.from("core_events").insert({group_id:gid||null,title,description,location,starts_at:start.toISOString(),capacity,created_by:uid}).select("id").single();if(error)bad(error.message);
-   if(gid){const {data:members}=await s.from("core_memberships").select("user_id").eq("group_id",gid).eq("status","ACTIVE").neq("user_id",uid);
+   if(gid){const {data:members}=await s.from("core_memberships").select("user_id").eq("group_id",gid).eq("status","ACTIVE").eq("muted",false).neq("user_id",uid);
     for(const member of members||[]){const {error:ne}=await s.rpc("core_emit_notification",{p_user:member.user_id,p_type:"EVENT",p_title:"📅 "+title,p_body:gid,p_context:"event_created",p_context_id:e.id});if(ne)bad(ne.message);}
    }
    return {ok:true,id:e.id};
