@@ -703,7 +703,7 @@ async function act(a,id){
     var inviteUrl=new URL(window.location.href);inviteUrl.searchParams.set('invite',invitation.token);inviteUrl.hash='';
     var shareText=T('Vous êtes invité(e) à rejoindre GLOBAL BIPOCA ALLIANCES. Ce lien personnel expire dans 24 heures et ne peut être utilisé qu’une seule fois.','You are invited to join GLOBAL BIPOCA ALLIANCES. This personal link expires in 24 hours and can only be used once.')+'\n'+inviteUrl.toString();
     var whatsappUrl='https://wa.me/'+invitePhone.replace(/\D/g,'')+'?text='+encodeURIComponent(shareText);
-    var emailUrl='mailto:'+encodeURIComponent(inviteEmail)+'?subject='+encodeURIComponent('Invitation GLOBAL BIPOCA ALLIANCES')+'&body='+encodeURIComponent(shareText);
+    var emailUrl='https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(inviteEmail)+'&su='+encodeURIComponent('Invitation GLOBAL BIPOCA ALLIANCES')+'&body='+encodeURIComponent(shareText);
     html('accessInviteResult','<div class="item"><b>'+T('Lien personnel créé','Personal invitation created')+'</b><p class="meta">'+T('Expiration : ','Expires: ')+esc(fmtFull(invitation.expiresAt))+'</p><p><input class="wide" readonly value="'+esc(inviteUrl.toString())+'"></p><a target="_blank" rel="noopener" href="'+esc(whatsappUrl)+'">WhatsApp</a> · <a href="'+esc(emailUrl)+'">Gmail / e-mail</a></div>');
     return;
   }
