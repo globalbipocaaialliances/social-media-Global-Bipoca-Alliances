@@ -1,4 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { executeMessagingRpc } from "./_shared/messaging.ts";
+import { executeCommunityRpc } from "./_shared/community.ts";
+import { executeEventsRpc } from "./_shared/events.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -26,6 +29,15 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     if (error || !data || data.account_status !== "ACTIVE") throw new Error("Profil actif introuvable.");
     return data;
   };
+  if (["getDirectory","getConversations","startConversation","getDirectMessages","sendDirectMessage","sendAdminMessage","getMyAdminMessages","replyAdminMessage","getNotifications","markNotificationsRead","unreadCount","createMeeting","getMeetings","endMeeting","startCall","respondCall","pollNews"].includes(name)) {
+    return executeMessagingRpc(s, needUser(), name, a);
+  }
+  if (["createPoll","getPolls","votePoll","closePoll","createOpportunity","getOpportunities","closeOpportunity","reviewOpportunity"].includes(name)) {
+    return executeCommunityRpc(s, needUser(), name, a);
+  }
+  if (["createEvent","getEvents","rsvpEvent","cancelEvent","getEventAttendees"].includes(name)) {
+    return executeEventsRpc(s, needUser(), name, a);
+  }
   switch (name) {
     case "getAppState": {
       if (!uid) return { accountState: "VERIFY_EMAIL", groups: [] };
