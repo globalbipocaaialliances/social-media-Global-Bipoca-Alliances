@@ -240,9 +240,8 @@ Deno.serve(async (req: Request) => {
       if(invite && (!/^[0-9a-f]{64}$/.test(invite) || !/^\+[1-9][0-9]{7,14}$/.test(phone))) {
         return fail("Le lien d’invitation ou le téléphone international est invalide.",400,"INVALID_INVITATION");
       }
-      const hash=invite?await sha256Hex(invite):null;
-      const {data:allowed,error:allowError}=await s.rpc("core_can_start_email_verification",{p_email:email,p_phone_e164:phone||null,p_token_hash:hash});
-      if(allowError||allowed!==true) return fail("Pour une première inscription, utilisez votre invitation personnelle encore valide et saisissez l’adresse e-mail et le téléphone prévus.",403,"INVITATION_REQUIRED");
+      // OTP delivery alone never grants access. Registration is authorized atomically by
+      // core_complete_registration, which binds the invite to the verified email and phone.
       const {error}=await s.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
       if(error)return fail(error.message,400,"EMAIL_OTP_ERROR");
       return json({result:{ok:true}});
