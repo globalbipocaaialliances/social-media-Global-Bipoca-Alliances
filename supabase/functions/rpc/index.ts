@@ -68,9 +68,10 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
         s.from("core_posts").select("id,group_id,author_id,body,status,created_at").eq("status","PENDING_REVIEW").order("created_at",{ascending:false}).limit(100),
         s.from("core_posts").select("id",{count:"exact",head:true}),
         s.from("core_opportunities").select("id,title,body,category,created_by,status,created_at").eq("status","PENDING").order("created_at",{ascending:false}).limit(100),
-        s.from("core_admin_messages").select("id,user_id,subject,body,status,reply,created_at").order("created_at",{ascending:false}).limit(100)
+        s.from("core_admin_messages").select("id,user_id,subject,body,status,reply,created_at").order("created_at",{ascending:false}).limit(100),
+        s.rpc("core_admin_get_legacy_admin_data")
       ]);
-      const err=usersRes.error||groupsRes.error||postsRes.error||postCountRes.error||oppsRes.error||messagesRes.error;
+      const err=usersRes.error||groupsRes.error||postsRes.error||postCountRes.error||oppsRes.error||messagesRes.error||legacyRes.error;
       if(err) throw err;
       const users=(usersRes.data||[]).map(u=>({
         id:u.id,name:u.display_name||u.email,email:u.email,status:u.account_status,plan:u.plan||"FREE",
@@ -89,19 +90,73 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
         id:o.id,title:o.title,body:o.body,category:o.category,
         by:userById.get(o.created_by)?.name||"Membre"
       }));
-      const adminMessages=(messagesRes.data||[]).map(m=>({
+      const coreAdminMessages=(messagesRes.data||[]).map(m=>({
         id:m.id,from:userById.get(m.user_id)?.name||"Membre",subject:m.subject,body:m.body,
         status:m.status,reply:m.reply,at:m.created_at
       }));
+      const legacyAdmin=legacyRes.data||{};
+      const adminMessages=[...coreAdminMessages,...(legacyAdmin.adminMessages||[])];
       return {
-        users,pendingPosts,adminMessages,reports:[],groups:groups.map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||""})),
+        users,pendingPosts,adminMessages,reports:legacyAdmin.reports||[],groups:groups.map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||""})),
         pendingHours:[],pendingOpps,blockedContacts:[],
         stats:{members:users.length,pending:users.filter(u=>u.status==="PENDING").length,groups:groups.length,posts:postCountRes.count||0,reports:0}
       };
     }
     case "getAuditLog": {
       const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
-      return [];
+      const {data,error}=await s.rpc("core_admin_get_legacy_admin_data");
+      if(error) throw error;
+      return data?.auditLog||[];
+    }
+    case "getAnnouncements": {
+      const {data,error}=await s.rpc("core_list_public_announcements");
+      if(error) throw error;
+      return data||[];
+    }
+    case "replyAdminMessage": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const id=str(a[0],80), reply=str(a[1],4000);
+      const {error}=await s.rpc("core_admin_reply_legacy_message",{p_message:id,p_reply:reply});
+      if(error) throw error;
+      return {ok:true};
+    }
+    case "reviewReport": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const id=str(a[0],80), hidden=!!a[1];
+      const {error}=await s.rpc("core_admin_review_legacy_report",{p_report:id,p_hidden:hidden});
+      if(error) throw error;
+      return {ok:true};
+    }
+    case "createAnnouncement": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const title=str(a[0],120), body=str(a[1],2000), isPublic=!!a[2];
+      const {data,error}=await s.rpc("core_admin_create_announcement",{p_title:title,p_body:body,p_public:isPublic});
+      if(error) throw error;
+      return {ok:true,id:data};
+    }
+    case "deleteAnnouncement": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const id=str(a[0],80);
+      const {error}=await s.rpc("core_admin_delete_announcement",{p_announcement:id});
+      if(error) throw error;
+      return {ok:true};
+    }
+    case "reviewGroupMediaPost": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const id=str(a[0],80), approve=!!a[1];
+      const {data,error}=await s.from("core_posts").update({status:approve?"ACTIVE":"REMOVED"}).eq("id",id).eq("status","PENDING_REVIEW").select("id").maybeSingle();
+      if(error) throw error;
+      if(!data) throw new Error("Publication introuvable ou déjà traitée.");
+      return {ok:true};
+    }
+    case "oppOk":
+    case "oppNo": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const id=str(a[0],80), status=name==="oppOk"?"ACTIVE":"REJECTED";
+      const {data,error}=await s.from("core_opportunities").update({status}).eq("id",id).eq("status","PENDING").select("id").maybeSingle();
+      if(error) throw error;
+      if(!data) throw new Error("Opportunité introuvable ou déjà traitée.");
+      return {ok:true,status};
     }
     case "getSiteSettings": {
       const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
