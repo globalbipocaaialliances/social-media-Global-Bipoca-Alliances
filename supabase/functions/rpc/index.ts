@@ -16,6 +16,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const fail = (message: string, status = 400, code = "RPC_ERROR") => json({ error: message, code }, status);
 const str = (v: unknown, max = 5000) => typeof v === "string" ? v.trim().slice(0, max) : "";
 const emailValid = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const sha256Hex = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))).map(x=>x.toString(16).padStart(2,"0")).join("");
+const newInviteToken = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
 const client = (token?: string) => createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
   global: token ? { headers: { Authorization: "Bearer " + token } } : undefined,
@@ -44,13 +46,18 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
       const { data: p } = await s.from("core_profiles").select("id,email,display_name,first_name,last_name,account_status,platform_role").eq("id", uid).maybeSingle();
       if (!p) return { accountState: "REGISTER", groups: [] };
       if (p.account_status !== "ACTIVE") return { accountState: p.account_status === "PENDING" ? "PENDING" : "BLOCKED", email: p.email, groups: [] };
-      if (!p.first_name?.trim() || !p.last_name?.trim()) return { accountState: "REGISTER", email: p.email, groups: [] };
+      if (!p.first_name?.trim() || !p.last_name?.trim()) return { accountState: "REGISTER", email: p.email };
+      if (p.platform_role === "ADMIN") {
+        const { data: allGroups, error: allError } = await s.from("core_groups").select("id,name,description").order("name");
+        if (allError) throw allError;
+        return { accountState:"ACTIVE",userId:uid,email:p.email,displayName:p.display_name||p.email,isAdmin:true,groups:(allGroups||[]).map(g=>({...g,role:"ADMIN"})) };
+      }
       const { data: members, error } = await s.from("core_memberships").select("group_id,role").eq("user_id", uid).eq("status", "ACTIVE");
       if (error) throw error;
       const ids = (members || []).map(x => x.group_id);
       const { data: groups, error: ge } = ids.length ? await s.from("core_groups").select("id,name,description").in("id", ids) : { data: [], error: null };
       if (ge) throw ge;
-      return { accountState: "ACTIVE", userId: uid, email: p.email, displayName: p.display_name || p.email, isAdmin: p.platform_role === "ADMIN", groups: (groups || []).map(g => ({ ...g, role: members?.find(m => m.group_id === g.id)?.role || "MEMBER" })) };
+      return { accountState: "ACTIVE", userId: uid, email: p.email, displayName: p.display_name || p.email, isAdmin:false, groups: (groups || []).map(g => ({ ...g, role: members?.find(m => m.group_id === g.id)?.role || "MEMBER" })) };
     }
     case "setUserStatus": {
       const p = await profile();
@@ -68,6 +75,33 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
       if (error) throw error;
       return {ok:true,isAdmin:makeAdmin};
     }
+    case "createAccessInvite": {
+      const p=await profile();
+      if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const email=str(a[0],254).toLowerCase(), phone=str(a[1],24);
+      if(!emailValid(email)) throw new Error("Adresse e-mail invalide.");
+      if(!/^\+[1-9][0-9]{7,14}$/.test(phone)) throw new Error("Saisissez le téléphone au format international, par exemple +243XXXXXXXXX.");
+      const token=newInviteToken(), hash=await sha256Hex(token);
+      const {data,error}=await s.rpc("core_create_access_invitation",{p_email:email,p_phone_e164:phone,p_token_hash:hash});
+      if(error) throw error;
+      return {...data,token};
+    }
+    case "getAccessInvitations": {
+      const p=await profile();
+      if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const {data,error}=await s.rpc("core_list_access_invitations");
+      if(error) throw error;
+      return data||[];
+    }
+    case "revokeAccessInvite": {
+      const p=await profile();
+      if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const id=str(a[0],80);
+      if(!id) throw new Error("Invitation manquante.");
+      const {error}=await s.rpc("core_revoke_access_invitation",{p_invitation:id});
+      if(error) throw error;
+      return {ok:true};
+    }
     case "getMyProfile": {
       const p = await profile();
       return { id:p.id, firstName:p.first_name, lastName:p.last_name, name:p.display_name, email:p.email, birthDate:p.birth_date || "", gender:p.gender, country:p.country, region:p.region, city:p.city, bio:p.bio, discoverable:p.discoverable, phone:p.whatsapp_phone, optIn:!!p.whatsapp_opt_in_at, plan:p.plan, hasPassword:true, skills:"", interests:"", mentoring:"" };
@@ -84,16 +118,19 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     }
     case "getPublicGroups": {
       const id = needUser();
-      const { data, error } = await s.from("core_groups").select("id,name,description,parent_id").eq("status","ACTIVE").order("name");
-      if (error) throw error;
-      const [{ data:m, error:me }, { data:r, error:re }, { data:p, error:pe }] = await Promise.all([
+      const { data:p, error:pe } = await s.from("core_profiles").select("platform_role").eq("id",id).single();
+      if (pe) throw pe;
+      let query = s.from("core_groups").select("id,name,description,parent_id,status").order("name");
+      if (p?.platform_role !== "ADMIN") query = query.eq("status","ACTIVE");
+      const [{ data, error }, { data:m, error:me }, { data:r, error:re }] = await Promise.all([
+        query,
         s.from("core_memberships").select("group_id,role").eq("user_id",id).eq("status","ACTIVE"),
-        s.from("core_group_access_requests").select("group_id").eq("user_id",id).eq("status","PENDING"),
-        s.from("core_profiles").select("platform_role").eq("id",id).single()
+        s.from("core_group_access_requests").select("group_id").eq("user_id",id).eq("status","PENDING")
       ]);
-      if (me || re || pe) throw me || re || pe;
+      if (error || me || re) throw error || me || re;
+      const isAdmin=p?.platform_role==="ADMIN";
       const members = new Set((m||[]).map(x=>x.group_id)), managers = new Set((m||[]).filter(x=>x.role==="ADMIN").map(x=>x.group_id)), pending = new Set((r||[]).map(x=>x.group_id));
-      return (data||[]).map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||"",member:members.has(g.id),pending:pending.has(g.id),canReview:p?.platform_role==="ADMIN"||managers.has(g.id)}));
+      return (data||[]).map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||"",member:isAdmin||members.has(g.id),pending:pending.has(g.id),canReview:isAdmin||managers.has(g.id),status:g.status}));
     }
     case "requestGroupAccess":
     case "joinGroup": {
@@ -116,8 +153,12 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     }
     case "getGroupFeed": {
       const id = needUser(), groupId = str(a[0],100);
-      const {data:m,error:me} = await s.from("core_memberships").select("id").eq("group_id",groupId).eq("user_id",id).eq("status","ACTIVE").maybeSingle();
-      if (me || !m) throw new Error("Vous devez rejoindre ce sous-groupe pour consulter ses échanges.");
+      const [{data:m,error:me},{data:p,error:pe}] = await Promise.all([
+        s.from("core_memberships").select("id").eq("group_id",groupId).eq("user_id",id).eq("status","ACTIVE").maybeSingle(),
+        s.from("core_profiles").select("platform_role").eq("id",id).single()
+      ]);
+      if (me || pe) throw me || pe;
+      if (!m && p?.platform_role !== "ADMIN") throw new Error("Vous devez rejoindre ce sous-groupe pour consulter ses échanges.");
       const {data,error} = await s.from("core_posts").select("id,group_id,author_id,body,status,parent_id,pinned,created_at,edited_at").eq("group_id",groupId).in("status",["ACTIVE","PENDING_REVIEW"]).order("created_at",{ascending:false}).limit(100);
       if (error) throw error;
       const posts = (data||[]).slice().reverse(), ids = [...new Set(posts.map(p=>p.author_id))];
@@ -135,11 +176,16 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     case "createGroupPost": {
       const id=needUser(), groupId=str(a[0],100), body=str(a[1],5000);
       if (!body) throw new Error("La publication est vide.");
-      const {data:m,error:me}=await s.from("core_memberships").select("role").eq("group_id",groupId).eq("user_id",id).eq("status","ACTIVE").maybeSingle();
-      if(me||!m) throw new Error("Vous devez être membre du groupe pour publier.");
-      const {data:g,error:ge}=await s.from("core_groups").select("post_mode,slow_mode").eq("id",groupId).maybeSingle();
-      if(ge||!g) throw new Error("Groupe introuvable.");
-      const {data:p,error:pe}=await s.from("core_posts").insert({group_id:groupId,author_id:id,body,status:g.post_mode==="MODERATED"&&m.role!=="ADMIN"?"PENDING_REVIEW":"ACTIVE"}).select("id,status").single();
+      const [{data:m,error:me},{data:profileData,error:profileError}] = await Promise.all([
+        s.from("core_memberships").select("role").eq("group_id",groupId).eq("user_id",id).eq("status","ACTIVE").maybeSingle(),
+        s.from("core_profiles").select("platform_role").eq("id",id).single()
+      ]);
+      if(me||profileError) throw me||profileError;
+      const isAdmin=profileData?.platform_role==="ADMIN";
+      if(!m&&!isAdmin) throw new Error("Vous devez être membre du groupe pour publier.");
+      const {data:g,error:ge}=await s.from("core_groups").select("post_mode,slow_mode,status").eq("id",groupId).maybeSingle();
+      if(ge||!g||g.status!=="ACTIVE") throw new Error("Groupe introuvable ou archivé.");
+      const {data:p,error:pe}=await s.from("core_posts").insert({group_id:groupId,author_id:id,body,status:g.post_mode==="MODERATED"&&!isAdmin&&m?.role!=="ADMIN"?"PENDING_REVIEW":"ACTIVE"}).select("id,status").single();
       if(pe) throw pe;
       return {ok:true,id:p.id,status:p.status};
     }
@@ -189,8 +235,14 @@ Deno.serve(async (req: Request) => {
   const s=client(token || undefined);
   try {
     if(name==="startEmailVerification"){
-      const email=str(args[0],254).toLowerCase();
+      const email=str(args[0],254).toLowerCase(), invite=str(args[1],256), phone=str(args[2],24);
       if(!emailValid(email)) return fail("Adresse e-mail invalide.",400,"INVALID_EMAIL");
+      if(invite && (!/^[0-9a-f]{64}$/.test(invite) || !/^\\+[1-9][0-9]{7,14}$/.test(phone))) {
+        return fail("Le lien d’invitation ou le téléphone international est invalide.",400,"INVALID_INVITATION");
+      }
+      const hash=invite?await sha256Hex(invite):null;
+      const {data:allowed,error:allowError}=await s.rpc("core_can_start_email_verification",{p_email:email,p_phone_e164:phone||null,p_token_hash:hash});
+      if(allowError||allowed!==true) return fail("Pour une première inscription, utilisez votre invitation personnelle encore valide et saisissez l’adresse e-mail et le téléphone prévus.",403,"INVITATION_REQUIRED");
       const {error}=await s.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
       if(error)return fail(error.message,400,"EMAIL_OTP_ERROR");
       return json({result:{ok:true}});
@@ -222,7 +274,8 @@ Deno.serve(async (req: Request) => {
       if(password.length<10||!/[A-Za-z]/.test(password)||!/[0-9]/.test(password))return fail("Le mot de passe doit contenir au moins 10 caractères, une lettre et un chiffre.",400,"WEAK_PASSWORD");
       if(password!==confirmation)return fail("Les deux mots de passe ne correspondent pas.",400,"PASSWORD_MISMATCH");
       if(f.consent!==true)return fail("Vous devez accepter l’avis de confidentialité et les règles de la communauté.",400,"CONSENT_REQUIRED");
-      if(phone&&!/^\+?[0-9 ()-]{7,24}$/.test(phone))return fail("Le numéro WhatsApp n’a pas un format valide.",400,"INVALID_PHONE");
+      if(invite && !/^\+[1-9][0-9]{7,14}$/.test(phone))return fail("Le téléphone doit être au format international et correspondre à l’invitation.",400,"INVALID_PHONE");
+      if(!invite && phone&&!/^\+?[0-9 ()-]{7,24}$/.test(phone))return fail("Le numéro WhatsApp n’a pas un format valide.",400,"INVALID_PHONE");
       if(phone&&f.whatsappOptIn!==true)return fail("Cochez le consentement WhatsApp ou retirez le numéro.",400,"WHATSAPP_CONSENT_REQUIRED");
       if(birth&&!/^\d{4}-\d{2}-\d{2}$/.test(birth))return fail("Date de naissance invalide.",400,"INVALID_BIRTH_DATE");
       const {error:pe}=await s.auth.updateUser({password});if(pe)return fail(pe.message,400,"PASSWORD_UPDATE_FAILED");
