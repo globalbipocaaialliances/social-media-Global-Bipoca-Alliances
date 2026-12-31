@@ -141,6 +141,14 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
       if(error) throw error;
       return {ok:true};
     }
+    case "reviewOpportunity": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const id=str(a[0],80), status=!!a[1]?"ACTIVE":"REJECTED";
+      const {data,error}=await s.from("core_opportunities").update({status}).eq("id",id).eq("status","PENDING").select("id").maybeSingle();
+      if(error) throw error;
+      if(!data) throw new Error("Opportunité introuvable ou déjà traitée.");
+      return {ok:true,status};
+    }
     case "reviewGroupMediaPost": {
       const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
       const id=str(a[0],80), approve=!!a[1];
