@@ -260,7 +260,7 @@ function newToken(){return Array.from(crypto.getRandomValues(new Uint8Array(32))
 var TOKEN;try{TOKEN=localStorage.getItem('bipoca')}catch(e){}
 if(!TOKEN){TOKEN=newToken();try{localStorage.setItem('bipoca',TOKEN)}catch(e){}}
 
-function rpc(name){var args=[].slice.call(arguments,1);return fetch('/api/rpc',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,args:args})}).then(async function(response){var payload=await response.json().catch(function(){return {}});if(!response.ok)throw new Error(payload.error||('Erreur serveur ('+response.status+')'));return payload.result})}
+function rpc(name){var args=[].slice.call(arguments,1);if(!window.gbRpc)return Promise.reject(new Error('Le connecteur Supabase ne s’est pas chargé. Actualisez la page.'));return window.gbRpc(name,args)}
 function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
 function $(id){return document.getElementById(id)}
 function val(id){return $(id).value}
