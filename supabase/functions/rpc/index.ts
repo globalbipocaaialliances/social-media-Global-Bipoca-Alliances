@@ -59,6 +59,58 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
       if (ge) throw ge;
       return { accountState: "ACTIVE", userId: uid, email: p.email, displayName: p.display_name || p.email, isAdmin:false, groups: (groups || []).map(g => ({ ...g, role: members?.find(m => m.group_id === g.id)?.role || "MEMBER" })) };
     }
+    case "getAdminData": {
+      const admin=await profile();
+      if(admin.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const [usersRes,groupsRes,postsRes,postCountRes,oppsRes,messagesRes]=await Promise.all([
+        s.from("core_profiles").select("id,email,display_name,account_status,platform_role,plan,whatsapp_phone,avatar_storage_path,legacy_avatar_file_id,created_at").order("created_at",{ascending:false}),
+        s.from("core_groups").select("id,name,description,parent_id,status").order("name"),
+        s.from("core_posts").select("id,group_id,author_id,body,status,created_at").eq("status","PENDING_REVIEW").order("created_at",{ascending:false}).limit(100),
+        s.from("core_posts").select("id",{count:"exact",head:true}),
+        s.from("core_opportunities").select("id,title,body,category,created_by,status,created_at").eq("status","PENDING").order("created_at",{ascending:false}).limit(100),
+        s.from("core_admin_messages").select("id,user_id,subject,body,status,reply,created_at").order("created_at",{ascending:false}).limit(100)
+      ]);
+      const err=usersRes.error||groupsRes.error||postsRes.error||postCountRes.error||oppsRes.error||messagesRes.error;
+      if(err) throw err;
+      const users=(usersRes.data||[]).map(u=>({
+        id:u.id,name:u.display_name||u.email,email:u.email,status:u.account_status,plan:u.plan||"FREE",
+        phone:u.whatsapp_phone||"",hasAvatar:!!(u.avatar_storage_path||u.legacy_avatar_file_id),
+        isAdmin:u.platform_role==="ADMIN",
+        owner:["tristanlutombo38@gmail.com","globalbipocaaialliances@gmail.com"].includes(String(u.email||"").toLowerCase())
+      }));
+      const userById=new Map(users.map(u=>[u.id,u]));
+      const groups=groupsRes.data||[];
+      const groupById=new Map(groups.map(g=>[g.id,g]));
+      const pendingPosts=(postsRes.data||[]).map(post=>({
+        id:post.id,authorName:userById.get(post.author_id)?.name||"Membre",
+        groupName:groupById.get(post.group_id)?.name||"Groupe",body:post.body,attachments:[]
+      }));
+      const pendingOpps=(oppsRes.data||[]).map(o=>({
+        id:o.id,title:o.title,body:o.body,category:o.category,
+        by:userById.get(o.created_by)?.name||"Membre"
+      }));
+      const adminMessages=(messagesRes.data||[]).map(m=>({
+        id:m.id,from:userById.get(m.user_id)?.name||"Membre",subject:m.subject,body:m.body,
+        status:m.status,reply:m.reply,at:m.created_at
+      }));
+      return {
+        users,pendingPosts,adminMessages,reports:[],groups:groups.map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||""})),
+        pendingHours:[],pendingOpps,blockedContacts:[],
+        stats:{members:users.length,pending:users.filter(u=>u.status==="PENDING").length,groups:groups.length,posts:postCountRes.count||0,reports:0}
+      };
+    }
+    case "getAuditLog": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      return [];
+    }
+    case "getSiteSettings": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      return {unavailable:true,mission:"",contact:"",impact:"",blockedWords:""};
+    }
+    case "getBackups": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      return [];
+    }
     case "setUserStatus": {
       const p = await profile();
       if (p.platform_role !== "ADMIN") throw new Error("Action réservée à un administrateur.");
