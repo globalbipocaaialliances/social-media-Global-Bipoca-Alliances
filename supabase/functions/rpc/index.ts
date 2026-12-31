@@ -153,12 +153,12 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     }
     case "getGroupFeed": {
       const id = needUser(), groupId = str(a[0],100);
-      const [{data:m,error:me},{data:p,error:pe}] = await Promise.all([
+      const [{data:m,error:me},{data:profileData,error:pe}] = await Promise.all([
         s.from("core_memberships").select("id").eq("group_id",groupId).eq("user_id",id).eq("status","ACTIVE").maybeSingle(),
         s.from("core_profiles").select("platform_role").eq("id",id).single()
       ]);
       if (me || pe) throw me || pe;
-      if (!m && p?.platform_role !== "ADMIN") throw new Error("Vous devez rejoindre ce sous-groupe pour consulter ses échanges.");
+      if (!m && profileData?.platform_role !== "ADMIN") throw new Error("Vous devez rejoindre ce sous-groupe pour consulter ses échanges.");
       const {data,error} = await s.from("core_posts").select("id,group_id,author_id,body,status,parent_id,pinned,created_at,edited_at").eq("group_id",groupId).in("status",["ACTIVE","PENDING_REVIEW"]).order("created_at",{ascending:false}).limit(100);
       if (error) throw error;
       const posts = (data||[]).slice().reverse(), ids = [...new Set(posts.map(p=>p.author_id))];
@@ -167,7 +167,7 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
         posts.length ? s.from("core_reactions").select("post_id,user_id,emoji").in("post_id",posts.map(p=>p.id)) : Promise.resolve({data:[],error:null})
       ]);
       if (ae || re) throw ae || re;
-      return posts.filter(p=>p.status==="ACTIVE"||p.author_id===id).map(p=>{
+      return posts.filter(p=>p.status==="ACTIVE"||p.author_id===id||profileData?.platform_role==="ADMIN").map(p=>{
         const rs=(reactions||[]).filter(r=>r.post_id===p.id), counts:Record<string,number>={};
         rs.forEach(r=>counts[r.emoji]=(counts[r.emoji]||0)+1);
         return {id:p.id,groupId:p.group_id,conversationId:"",parentId:p.parent_id||"",body:p.body,deleted:false,pinned:p.pinned,status:p.status,createdAt:p.created_at,editedAt:p.edited_at||"",authorId:p.author_id,authorName:authors?.find(x=>x.id===p.author_id)?.display_name||"Membre",mine:p.author_id===id,attachments:[],reactions:counts,myReactions:rs.filter(r=>r.user_id===id).map(r=>r.emoji)};
