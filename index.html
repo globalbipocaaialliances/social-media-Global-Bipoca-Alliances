@@ -251,7 +251,8 @@ bootTimer=setTimeout(function(){showBootProblem()},25000);
 </script>
 <script src="./migration/frontend_rpc_adapter.js"></script>
 <script>
-var INVITE=new URLSearchParams(window.location.search).get('invite')||'';\nvar INVITE_PHONE='';
+var INVITE=new URLSearchParams(window.location.search).get('invite')||'';
+var INVITE_PHONE='';
 var FR=(navigator.language||'').indexOf('fr')===0;
 function T(f,e){return FR?f:e}
 var S={u:null,g:[],group:'',mode:'feed',conv:''};
