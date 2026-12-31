@@ -62,16 +62,18 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     case "getAdminData": {
       const admin=await profile();
       if(admin.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
-      const [usersRes,groupsRes,postsRes,postCountRes,oppsRes,messagesRes,legacyRes]=await Promise.all([
+      const [usersRes,groupsRes,postsRes,postCountRes,oppsRes,messagesRes,legacyRes,hoursRes,blockedRes]=await Promise.all([
         s.from("core_profiles").select("id,email,display_name,account_status,platform_role,plan,whatsapp_phone,avatar_storage_path,legacy_avatar_file_id,created_at").order("created_at",{ascending:false}),
         s.from("core_groups").select("id,name,description,parent_id,status").order("name"),
         s.from("core_posts").select("id,group_id,author_id,body,status,created_at").eq("status","PENDING_REVIEW").order("created_at",{ascending:false}).limit(100),
         s.from("core_posts").select("id",{count:"exact",head:true}),
         s.from("core_opportunities").select("id,title,body,category,created_by,status,created_at").eq("status","PENDING").order("created_at",{ascending:false}).limit(100),
         s.from("core_admin_messages").select("id,user_id,subject,body,status,reply,created_at").order("created_at",{ascending:false}).limit(100),
-        s.rpc("core_admin_get_legacy_admin_data")
+        s.rpc("core_admin_get_legacy_admin_data"),
+        s.rpc("core_admin_list_volunteer_hours"),
+        s.rpc("core_admin_list_blocked_contacts")
       ]);
-      const err=usersRes.error||groupsRes.error||postsRes.error||postCountRes.error||oppsRes.error||messagesRes.error||legacyRes.error;
+      const err=usersRes.error||groupsRes.error||postsRes.error||postCountRes.error||oppsRes.error||messagesRes.error||legacyRes.error||hoursRes.error||blockedRes.error;
       if(err) throw err;
       const users=(usersRes.data||[]).map(u=>({
         id:u.id,name:u.display_name||u.email,email:u.email,status:u.account_status,plan:u.plan||"FREE",
@@ -98,8 +100,8 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
       const adminMessages=[...coreAdminMessages,...(legacyAdmin.adminMessages||[])];
       return {
         users,pendingPosts,adminMessages,reports:legacyAdmin.reports||[],groups:groups.map(g=>({id:g.id,name:g.name,description:g.description||"",parentId:g.parent_id||""})),
-        pendingHours:[],pendingOpps,blockedContacts:[],
-        stats:{members:users.length,pending:users.filter(u=>u.status==="PENDING").length,groups:groups.length,posts:postCountRes.count||0,reports:0}
+        pendingHours:hoursRes.data||[],pendingOpps,blockedContacts:blockedRes.data||[],
+        stats:{members:users.length,pending:users.filter(u=>u.status==="PENDING").length,groups:groups.length,posts:postCountRes.count||0,reports:(legacyAdmin.reports||[]).length}
       };
     }
     case "getAuditLog": {
@@ -168,7 +170,57 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     }
     case "getSiteSettings": {
       const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
-      return {unavailable:true,mission:"",contact:"",impact:"",blockedWords:""};
+      const {data,error}=await s.rpc("core_admin_get_settings");
+      if(error) throw error;
+      return data||{unavailable:false,mission:"",contact:"",impact:"",blockedWords:""};
+    }
+    case "saveSiteSettings": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const v=(a[0]||{}) as Record<string,unknown>;
+      const {error}=await s.rpc("core_admin_save_settings",{
+        p_mission:str(v.mission,1000),p_contact:str(v.contact,200),
+        p_impact:str(v.impact,2000),p_blocked_words:str(v.blockedWords,1000)
+      });
+      if(error) throw error;
+      return {ok:true};
+    }
+    case "warnUser": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const {data,error}=await s.rpc("core_admin_warn_user",{p_user:str(a[0],80),p_reason:str(a[1],1000)});
+      if(error) throw error;
+      return data;
+    }
+    case "addBlockedContact": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const {data,error}=await s.rpc("core_admin_block_contact",{p_phone:str(a[0],24),p_reason:str(a[1],500)});
+      if(error) throw error;
+      return {ok:true,id:data};
+    }
+    case "removeBlockedContact": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const {error}=await s.rpc("core_admin_unblock_contact",{p_contact:str(a[0],80)});
+      if(error) throw error;
+      return {ok:true};
+    }
+    case "reviewHours": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const {error}=await s.rpc("core_admin_review_hours",{p_hours:str(a[0],80),p_approve:!!a[1]});
+      if(error) throw error;
+      return {ok:true};
+    }
+    case "adminLogHours": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const {data,error}=await s.rpc("core_admin_log_hours",{
+        p_user:str(a[0],80),p_date:str(a[1],20),p_hours:Number(a[2]),p_activity:str(a[3],500)
+      });
+      if(error) throw error;
+      return {ok:true,id:data};
+    }
+    case "adminRemoveAvatar": {
+      const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const {error}=await s.rpc("core_admin_remove_avatar",{p_user:str(a[0],80)});
+      if(error) throw error;
+      return {ok:true};
     }
     case "getBackups": {
       const p=await profile(); if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
