@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { executeMessagingRpc } from "@/lib/rpc/messaging";
 import { executeCommunityRpc } from "@/lib/rpc/community";
@@ -7,7 +8,7 @@ import { executeEventsRpc } from "@/lib/rpc/events";
 export const dynamic = "force-dynamic";
 type RpcBody = { name: string; args: unknown[] };
 const MIGRATED = new Set([
-  "getAppState", "getAdminData", "setAdmin", "startEmailVerification", "verifyEmailCode", "loginWithPassword", "logout", "changePassword", "setNewPassword", "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
+  "getAppState", "getAdminData", "setAdmin", "setUserStatus", "registerAccount", "startEmailVerification", "verifyEmailCode", "loginWithPassword", "logout", "changePassword", "setNewPassword", "getMyProfile", "updateProfile", "getPublicGroups", "requestGroupAccess",
   "joinGroup", "leaveGroup", "getGroupFeed", "createGroupPost",
   "toggleReaction", "createGroup", "reviewGroupAccessRequest", "getDirectory", "getConversations", "startConversation",
   "getDirectMessages", "sendDirectMessage", "sendAdminMessage", "getMyAdminMessages",
@@ -62,6 +63,15 @@ async function execute(s: Awaited<ReturnType<typeof createSupabaseServerClient>>
         reports:[],pendingHours:[],
         stats:{members:active,pending:(users||[]).filter(x=>x.account_status==="PENDING").length,groups:(groups||[]).length,posts:postCount||0,reports:0}
       };
+    }
+    case "setUserStatus": {
+      const p=await profile();
+      if(p.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
+      const targetId=textArg(a[0],80), status=textArg(a[1],20).toUpperCase();
+      if(!targetId||!["ACTIVE","PENDING","SUSPENDED","BLOCKED"].includes(status)) throw new Error("Utilisateur ou statut invalide.");
+      const {error}=await s.rpc("core_admin_set_account_status",{p_user:targetId,p_status:status});
+      if(error) throw new Error(error.message);
+      return {ok:true,status};
     }
     case "setAdmin": {
       const targetId=textArg(a[0],80), makeAdmin=a[1]===true;
@@ -213,6 +223,36 @@ export async function POST(request: Request) {
       return NextResponse.json({result:{ok:true}},{headers:{"Cache-Control":"no-store"}});
     }
     const {data,error}=await s.auth.getUser();
+    if(name==="registerAccount") {
+      if(error||!data.user) return fail("Authentification requise. Vérifiez d’abord votre adresse e-mail.",401,"UNAUTHENTICATED");
+      if(!data.user.email_confirmed_at) return fail("Adresse e-mail non vérifiée.",403,"EMAIL_NOT_VERIFIED");
+      const f=(args[0]||{}) as Record<string,unknown>;
+      const first=textArg(f.firstName,40), last=textArg(f.lastName,40);
+      const password=typeof f.password==="string"?f.password:"";
+      const confirmation=typeof f.passwordConfirm==="string"?f.passwordConfirm:"";
+      const phone=textArg(f.whatsappPhone,24);
+      const birthDate=textArg(f.birthDate,10);
+      if(first.length<2||last.length<2) return fail("Saisissez votre prénom et votre nom (2 caractères minimum).",400,"INVALID_NAME");
+      if(password.length<10||!/[A-Za-z]/.test(password)||!/[0-9]/.test(password)) return fail("Le mot de passe doit contenir au moins 10 caractères, une lettre et un chiffre.",400,"WEAK_PASSWORD");
+      if(password!==confirmation) return fail("Les deux mots de passe ne correspondent pas.",400,"PASSWORD_MISMATCH");
+      if(f.consent!==true) return fail("Vous devez accepter l’avis de confidentialité et les règles de la communauté.",400,"CONSENT_REQUIRED");
+      if(phone&&!/^\\+?[0-9 ()-]{7,24}$/.test(phone)) return fail("Le numéro WhatsApp n’a pas un format valide.",400,"INVALID_PHONE");
+      if(phone&&f.whatsappOptIn!==true) return fail("Cochez le consentement WhatsApp ou retirez le numéro.",400,"WHATSAPP_CONSENT_REQUIRED");
+      if(birthDate&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(birthDate)) return fail("Date de naissance invalide.",400,"INVALID_BIRTH_DATE");
+      const invite=textArg(f.inviteToken,256);
+      const inviteHash=invite?createHash("sha256").update(invite,"utf8").digest("hex"):null;
+      const {error:passwordError}=await s.auth.updateUser({password});
+      if(passwordError) return fail(passwordError.message,400,"PASSWORD_UPDATE_FAILED");
+      const {data:registration,error:registrationError}=await s.rpc("core_complete_registration",{
+        p_first_name:first,p_last_name:last,p_birth_date:birthDate||null,
+        p_gender:textArg(f.gender,30)||null,p_country:textArg(f.country,100)||null,
+        p_region:textArg(f.region,100)||null,p_city:textArg(f.city,100)||null,
+        p_whatsapp_phone:phone||null,p_whatsapp_opt_in:f.whatsappOptIn===true,
+        p_invite_token_hash:inviteHash
+      });
+      if(registrationError) return fail(registrationError.message,400,"REGISTRATION_FAILED");
+      return NextResponse.json({result:registration},{headers:{"Cache-Control":"no-store"}});
+    }
     if(name==="changePassword"||name==="setNewPassword") {
       if(error||!data.user) return fail("Authentification requise.",401,"UNAUTHENTICATED");
       const password=typeof args[name==="changePassword"?1:0]==="string"?String(args[name==="changePassword"?1:0]):"";
@@ -225,7 +265,7 @@ export async function POST(request: Request) {
       if(error||!data.user) return NextResponse.json({result:{accountState:"VERIFY_EMAIL",groups:[]}},{headers:{"Cache-Control":"no-store"}});
       const {data:p}=await s.from("core_profiles").select("id,email,display_name,account_status,platform_role").eq("id",data.user.id).maybeSingle();
       if(!p) return NextResponse.json({result:{accountState:"REGISTER",email:data.user.email||"",groups:[]}},{headers:{"Cache-Control":"no-store"}});
-      if(p.account_status!=="ACTIVE") return NextResponse.json({result:{accountState:"PENDING",email:p.email||data.user.email||"",groups:[]}},{headers:{"Cache-Control":"no-store"}});
+      if(p.account_status!=="ACTIVE") return NextResponse.json({result:{accountState:p.account_status==="PENDING"?"PENDING":"BLOCKED",email:p.email||data.user.email||"",groups:[]}},{headers:{"Cache-Control":"no-store"}});
       const {data:members}=await s.from("core_memberships").select("group_id,role,status").eq("user_id",data.user.id).eq("status","ACTIVE");
       const ids=(members||[]).map(m=>m.group_id);
       const {data:groups}=ids.length?await s.from("core_groups").select("id,name,description").in("id",ids):{data:[]};
