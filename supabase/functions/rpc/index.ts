@@ -62,7 +62,7 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
     case "getAdminData": {
       const admin=await profile();
       if(admin.platform_role!=="ADMIN") throw new Error("Action réservée à un administrateur.");
-      const [usersRes,groupsRes,postsRes,postCountRes,oppsRes,messagesRes]=await Promise.all([
+      const [usersRes,groupsRes,postsRes,postCountRes,oppsRes,messagesRes,legacyRes]=await Promise.all([
         s.from("core_profiles").select("id,email,display_name,account_status,platform_role,plan,whatsapp_phone,avatar_storage_path,legacy_avatar_file_id,created_at").order("created_at",{ascending:false}),
         s.from("core_groups").select("id,name,description,parent_id,status").order("name"),
         s.from("core_posts").select("id,group_id,author_id,body,status,created_at").eq("status","PENDING_REVIEW").order("created_at",{ascending:false}).limit(100),
