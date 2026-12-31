@@ -21,21 +21,6 @@ create index if not exists core_access_invites_pending_idx on private.core_acces
 alter table private.core_access_invitations enable row level security;
 revoke all on table private.core_access_invitations from public, anon, authenticated;
 
-create or replace function public.core_can_start_email_verification(p_email text,p_phone_e164 text default null,p_token_hash text default null)
-returns boolean language sql stable security definer
-set search_path to 'pg_catalog','public','private','auth'
-as $function$
-  select case
-    when p_email is null or lower(trim(p_email)) !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then false
-    else exists (select 1 from auth.users u where lower(u.email)=lower(trim(p_email)) and u.deleted_at is null)
-      or exists (select 1 from public.users u where lower(coalesce(u.legacy_payload->>'google_email',u.legacy_payload->>'email',''))=lower(trim(p_email)))
-      or exists (select 1 from private.core_admin_bootstrap_allowlist a where lower(a.email)=lower(trim(p_email)))
-      or exists (select 1 from private.core_access_invitations i
-        where i.email=lower(trim(p_email)) and i.phone_e164=coalesce(trim(p_phone_e164),'')
-          and i.token_hash=coalesce(p_token_hash,'') and i.redeemed_at is null and i.revoked_at is null and i.expires_at>now())
-  end;
-$function$;
-
 create or replace function public.core_create_access_invitation(p_email text,p_phone_e164 text,p_token_hash text)
 returns jsonb language plpgsql security definer
 set search_path to 'pg_catalog','public','private','auth'
@@ -181,8 +166,6 @@ drop policy if exists core_profiles_select_visible on public.core_profiles;
 create policy core_profiles_select_visible on public.core_profiles for select to authenticated
 using (id=auth.uid() or public.core_is_platform_admin() or public.core_can_view_public_profile(id));
 
-revoke all on function public.core_can_start_email_verification(text,text,text) from public;
-grant execute on function public.core_can_start_email_verification(text,text,text) to anon,authenticated;
 revoke all on function public.core_create_access_invitation(text,text,text) from public;
 grant execute on function public.core_create_access_invitation(text,text,text) to authenticated;
 revoke all on function public.core_list_access_invitations() from public;
