@@ -237,7 +237,7 @@ Deno.serve(async (req: Request) => {
     if(name==="startEmailVerification"){
       const email=str(args[0],254).toLowerCase(), invite=str(args[1],256), phone=str(args[2],24);
       if(!emailValid(email)) return fail("Adresse e-mail invalide.",400,"INVALID_EMAIL");
-      if(invite && (!/^[0-9a-f]{64}$/.test(invite) || !/^\\+[1-9][0-9]{7,14}$/.test(phone))) {
+      if(invite && (!/^[0-9a-f]{64}$/.test(invite) || !/^\+[1-9][0-9]{7,14}$/.test(phone))) {
         return fail("Le lien d’invitation ou le téléphone international est invalide.",400,"INVALID_INVITATION");
       }
       const hash=invite?await sha256Hex(invite):null;
