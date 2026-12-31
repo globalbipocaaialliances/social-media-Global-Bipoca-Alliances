@@ -17,7 +17,14 @@
 (function (global) {
   'use strict';
 
-  const RPC_ENDPOINT = '/api/rpc';
+  const SUPABASE_URL = 'https://snqrxllemmnbypkilsbl.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_uyxt67IbKRNtzZrRnxz9hw_WCzZQw41';
+  const RPC_ENDPOINT = SUPABASE_URL + '/functions/v1/rpc';
+
+  function readSession() {
+    try { return { access: localStorage.getItem('bipoca_access') || '', refresh: localStorage.getItem('bipoca_refresh') || '' }; }
+    catch (error) { return { access: '', refresh: '' }; }
+  }
 
   function rpc(name) {
     const args = Array.prototype.slice.call(arguments, 1);
@@ -28,18 +35,16 @@
       );
     }
 
+    const session = readSession();
     return fetch(RPC_ENDPOINT, {
       method: 'POST',
-      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
-        'Accept': 'application/json'
+        'Accept': 'application/json',
+        'apikey': SUPABASE_KEY,
+        'Authorization': 'Bearer ' + (session.access || SUPABASE_KEY)
       },
-      body: JSON.stringify({
-        token: typeof TOKEN !== 'undefined' ? TOKEN : null,
-        name: name,
-        args: args
-      })
+      body: JSON.stringify({ name: name, args: args })
     })
     .then(async function (response) {
       let payload = {};
@@ -60,10 +65,16 @@
         );
       }
 
-      if (
-        payload &&
-        Object.prototype.hasOwnProperty.call(payload, 'result')
-      ) {
+      if (payload && payload.result) {
+        if ((name === 'loginWithPassword' || name === 'verifyEmailCode') && payload.result.access_token && payload.result.refresh_token) {
+          try {
+            localStorage.setItem('bipoca_access', payload.result.access_token);
+            localStorage.setItem('bipoca_refresh', payload.result.refresh_token);
+          } catch (error) {}
+        }
+        if (name === 'logout') {
+          try { localStorage.removeItem('bipoca_access'); localStorage.removeItem('bipoca_refresh'); } catch (error) {}
+        }
         return payload.result;
       }
 
