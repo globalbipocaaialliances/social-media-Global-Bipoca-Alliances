@@ -7,6 +7,12 @@ export async function executeMessagingRpc(s:SupabaseClient,uid:string,name:strin
   const profile=async()=>{const {data,error}=await s.from("core_profiles").select("*").eq("id",uid).single();if(error||!data||data.account_status!=="ACTIVE")fail("Profil actif introuvable.");return data;};
   switch(name){
     case "getDirectory":{
+      const p=await profile();
+      if(p.platform_role==="ADMIN"){
+        const {data:users,error}=await s.from("core_profiles").select("id,display_name").eq("account_status","ACTIVE").neq("id",uid).order("display_name").limit(1000);
+        if(error)fail(error.message);
+        return (users||[]).map(x=>({id:x.id,name:x.display_name}));
+      }
       const {data:m,error}=await s.from("core_memberships").select("group_id").eq("user_id",uid).eq("status","ACTIVE");if(error)fail(error.message);
       const gids=(m||[]).map(x=>x.group_id);if(!gids.length)return [];
       const {data:peers,error:e}=await s.from("core_memberships").select("user_id").in("group_id",gids).eq("status","ACTIVE");if(e)fail(e.message);
