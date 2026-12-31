@@ -52,6 +52,22 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
       if (ge) throw ge;
       return { accountState: "ACTIVE", userId: uid, email: p.email, displayName: p.display_name || p.email, isAdmin: p.platform_role === "ADMIN", groups: (groups || []).map(g => ({ ...g, role: members?.find(m => m.group_id === g.id)?.role || "MEMBER" })) };
     }
+    case "setUserStatus": {
+      const p = await profile();
+      if (p.platform_role !== "ADMIN") throw new Error("Action réservée à un administrateur.");
+      const targetId = str(a[0],80), status = str(a[1],20).toUpperCase();
+      if (!targetId || !["ACTIVE","PENDING","SUSPENDED","BLOCKED"].includes(status)) throw new Error("Utilisateur ou statut invalide.");
+      const { error } = await s.rpc("core_admin_set_account_status",{p_user:targetId,p_status:status});
+      if (error) throw error;
+      return {ok:true,status};
+    }
+    case "setAdmin": {
+      const targetId = str(a[0],80), makeAdmin = a[1] === true;
+      if (!targetId) throw new Error("Utilisateur cible manquant.");
+      const { error } = await s.rpc("core_set_platform_admin",{p_user:targetId,p_make_admin:makeAdmin});
+      if (error) throw error;
+      return {ok:true,isAdmin:makeAdmin};
+    }
     case "getMyProfile": {
       const p = await profile();
       return { id:p.id, firstName:p.first_name, lastName:p.last_name, name:p.display_name, email:p.email, birthDate:p.birth_date || "", gender:p.gender, country:p.country, region:p.region, city:p.city, bio:p.bio, discoverable:p.discoverable, phone:p.whatsapp_phone, optIn:!!p.whatsapp_opt_in_at, plan:p.plan, hasPassword:true, skills:"", interests:"", mentoring:"" };
