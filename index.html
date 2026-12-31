@@ -260,7 +260,14 @@ function newToken(){return Array.from(crypto.getRandomValues(new Uint8Array(32))
 var TOKEN;try{TOKEN=localStorage.getItem('bipoca')}catch(e){}
 if(!TOKEN){TOKEN=newToken();try{localStorage.setItem('bipoca',TOKEN)}catch(e){}}
 
-function rpc(name){var args=[].slice.call(arguments,1);return fetch('/api/rpc',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,args:args})}).then(async function(response){var payload=await response.json().catch(function(){return {}});if(!response.ok)throw new Error(payload.error||('Erreur serveur ('+response.status+')'));return payload.result})}
+var BIPOCA_SUPABASE_URL='https://snqrxllemmnbypkilsbl.supabase.co';
+var BIPOCA_SUPABASE_KEY='sb_publishable_uyxt67IbKRNtzZrRnxz9hw_WCzZQw41';
+var BIPOCA_RPC_ENDPOINT=BIPOCA_SUPABASE_URL+'/functions/v1/rpc';
+function readRpcSession(){try{return {access:localStorage.getItem('bipoca_access')||'',refresh:localStorage.getItem('bipoca_refresh')||''}}catch(e){return {access:'',refresh:''}}}
+function saveRpcSession(s){try{if(s&&s.access)localStorage.setItem('bipoca_access',s.access);if(s&&s.refresh)localStorage.setItem('bipoca_refresh',s.refresh)}catch(e){}}
+function clearRpcSession(){try{localStorage.removeItem('bipoca_access');localStorage.removeItem('bipoca_refresh')}catch(e){}}
+async function refreshRpcSession(){var s=readRpcSession();if(!s.refresh)return false;try{var r=await fetch(BIPOCA_SUPABASE_URL+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{'Content-Type':'application/json','apikey':BIPOCA_SUPABASE_KEY},body:JSON.stringify({refresh_token:s.refresh})});var d=await r.json().catch(function(){return {}});if(!r.ok||!d.access_token||!d.refresh_token){clearRpcSession();return false}saveRpcSession({access:d.access_token,refresh:d.refresh_token});return true}catch(e){return false}}
+async function rpc(name){var args=[].slice.call(arguments,1);async function send(){var s=readRpcSession(),headers={'Content-Type':'application/json','Accept':'application/json','apikey':BIPOCA_SUPABASE_KEY,'Authorization':'Bearer '+(s.access||BIPOCA_SUPABASE_KEY)};return fetch(BIPOCA_RPC_ENDPOINT,{method:'POST',headers:headers,body:JSON.stringify({name:name,args:args})})}var response=await send();if(response.status===401&&name!=='loginWithPassword'&&name!=='verifyEmailCode'&&name!=='startEmailVerification'&&await refreshRpcSession())response=await send();var payload=await response.json().catch(function(){return {}});if(!response.ok)throw new Error(payload.error||payload.message||('Erreur serveur ('+response.status+')'));var result=payload.result;if((name==='loginWithPassword'||name==='verifyEmailCode')&&result&&result.access_token&&result.refresh_token)saveRpcSession({access:result.access_token,refresh:result.refresh_token});if(name==='logout')clearRpcSession();return result}
 function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
 function $(id){return document.getElementById(id)}
 function val(id){return $(id).value}
