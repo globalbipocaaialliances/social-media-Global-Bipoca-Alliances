@@ -180,7 +180,7 @@ Deno.serve(async (req: Request) => {
       return json({result:{ok:true,access_token:data.session.access_token,refresh_token:data.session.refresh_token}});
     }
     if(name==="logout"){
-      if(token){const {error}=await s.auth.signOut();if(error)return fail(error.message,400,"LOGOUT_FAILED");}
+      // Stateless Edge Function: the browser clears its own bearer and refresh tokens.
       return json({result:{ok:true}});
     }
     const {data:auth,error:authError}=token ? await s.auth.getUser(token) : {data:{user:null},error:null};
