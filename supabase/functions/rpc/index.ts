@@ -150,6 +150,7 @@ async function run(name: string, a: unknown[], s: ReturnType<typeof client>, uid
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", {headers:cors});
+  if (req.method === "GET") return json({ok:true,service:"global-bipoca-alliances-rpc",platform:"supabase-edge-functions",version:4,auth:"supabase-auth",capabilities:["auth","profiles","groups","group-feed","reactions"]});
   if (req.method !== "POST") return fail("Method not allowed",405,"METHOD_NOT_ALLOWED");
   let body: {name?:unknown;args?:unknown};
   try { body=await req.json(); } catch { return fail("Corps JSON invalide.",400,"INVALID_JSON"); }
