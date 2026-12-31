@@ -263,9 +263,12 @@ export async function POST(request: Request) {
     }
     if(name==="getAppState") {
       if(error||!data.user) return NextResponse.json({result:{accountState:"VERIFY_EMAIL",groups:[]}},{headers:{"Cache-Control":"no-store"}});
-      const {data:p}=await s.from("core_profiles").select("id,email,display_name,account_status,platform_role").eq("id",data.user.id).maybeSingle();
+      const {data:p}=await s.from("core_profiles").select("id,email,display_name,first_name,last_name,account_status,platform_role").eq("id",data.user.id).maybeSingle();
       if(!p) return NextResponse.json({result:{accountState:"REGISTER",email:data.user.email||"",groups:[]}},{headers:{"Cache-Control":"no-store"}});
       if(p.account_status!=="ACTIVE") return NextResponse.json({result:{accountState:p.account_status==="PENDING"?"PENDING":"BLOCKED",email:p.email||data.user.email||"",groups:[]}},{headers:{"Cache-Control":"no-store"}});
+      // The auth trigger creates a minimal profile immediately after OTP verification.
+      // Do not treat that placeholder as a completed account.
+      if(!p.first_name?.trim()||!p.last_name?.trim()) return NextResponse.json({result:{accountState:"REGISTER",email:p.email||data.user.email||"",groups:[]}},{headers:{"Cache-Control":"no-store"}});
       const {data:members}=await s.from("core_memberships").select("group_id,role,status").eq("user_id",data.user.id).eq("status","ACTIVE");
       const ids=(members||[]).map(m=>m.group_id);
       const {data:groups}=ids.length?await s.from("core_groups").select("id,name,description").in("id",ids):{data:[]};
