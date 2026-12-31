@@ -236,9 +236,9 @@ export async function POST(request: Request) {
       if(password.length<10||!/[A-Za-z]/.test(password)||!/[0-9]/.test(password)) return fail("Le mot de passe doit contenir au moins 10 caractères, une lettre et un chiffre.",400,"WEAK_PASSWORD");
       if(password!==confirmation) return fail("Les deux mots de passe ne correspondent pas.",400,"PASSWORD_MISMATCH");
       if(f.consent!==true) return fail("Vous devez accepter l’avis de confidentialité et les règles de la communauté.",400,"CONSENT_REQUIRED");
-      if(phone&&!/^\\+?[0-9 ()-]{7,24}$/.test(phone)) return fail("Le numéro WhatsApp n’a pas un format valide.",400,"INVALID_PHONE");
+      if(phone&&!/^\+?[0-9 ()-]{7,24}$/.test(phone)) return fail("Le numéro WhatsApp n’a pas un format valide.",400,"INVALID_PHONE");
       if(phone&&f.whatsappOptIn!==true) return fail("Cochez le consentement WhatsApp ou retirez le numéro.",400,"WHATSAPP_CONSENT_REQUIRED");
-      if(birthDate&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(birthDate)) return fail("Date de naissance invalide.",400,"INVALID_BIRTH_DATE");
+      if(birthDate&&!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return fail("Date de naissance invalide.",400,"INVALID_BIRTH_DATE");
       const invite=textArg(f.inviteToken,256);
       const inviteHash=invite?createHash("sha256").update(invite,"utf8").digest("hex"):null;
       const {error:passwordError}=await s.auth.updateUser({password});
