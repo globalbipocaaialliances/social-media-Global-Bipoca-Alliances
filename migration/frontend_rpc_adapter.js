@@ -1,77 +1,65 @@
-
 /**
- * GLOBAL BIPOCA ALLIANCES
- * Frontend RPC Migration Adapter
+ * GLOBAL BIPOCA ALLIANCES — Apps Script compatibility shim for the migrated frontend.
  *
- * Migration:
- * Google Apps Script -> Next.js API -> Supabase
+ * This file deliberately contains NO Apps Script transport and NO legacy fallback.
+ * The old UI's rpc(name, ...args) and google.script.run...api(token,name,args)
+ * call shapes are adapted to the authenticated Next.js /api/rpc endpoint.
  *
- * IMPORTANT:
- * - Préserve les appels rpc(name, ...args) existants.
- * - Ne modifie pas le HTML, le CSS ou les interactions.
- * - TOKEN est conservé pour compatibilité, mais ne constitue
- *   jamais une preuve d'authentification.
- * - L'API doit vérifier la session Supabase côté serveur.
+ * The old browser TOKEN is ignored: authentication is exclusively the Supabase
+ * SSR cookie session, verified by the server route.
  */
-
 (function (global) {
   'use strict';
 
-  const RPC_ENDPOINT = '/api/rpc';
+  var RPC_ENDPOINT = '/api/rpc';
 
-  function rpc(name) {
-    const args = Array.prototype.slice.call(arguments, 1);
-
+  function request(name, args) {
     if (typeof name !== 'string' || !name.trim()) {
-      return Promise.reject(
-        new Error('Nom de fonction RPC invalide.')
-      );
+      return Promise.reject(new Error('Nom de fonction RPC invalide.'));
     }
-
     return fetch(RPC_ENDPOINT, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({
-        token: typeof TOKEN !== 'undefined' ? TOKEN : null,
-        name: name,
-        args: args
-      })
-    })
-    .then(async function (response) {
-      let payload = {};
-
-      try {
-        payload = await response.json();
-      } catch (error) {
-        throw new Error(
-          'Le serveur a retourné une réponse invalide.'
-        );
-      }
-
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ name: name, args: Array.isArray(args) ? args : [] })
+    }).then(async function (response) {
+      var payload;
+      try { payload = await response.json(); }
+      catch (_) { throw new Error('Le serveur a retourné une réponse invalide.'); }
       if (!response.ok) {
-        throw new Error(
-          payload.error ||
-          payload.message ||
-          'Service temporairement indisponible.'
-        );
+        var error = new Error(payload.error || payload.message || 'Service temporairement indisponible.');
+        error.code = payload.code || 'RPC_ERROR';
+        error.status = response.status;
+        throw error;
       }
-
-      if (
-        payload &&
-        Object.prototype.hasOwnProperty.call(payload, 'result')
-      ) {
-        return payload.result;
-      }
-
-      return payload;
+      return Object.prototype.hasOwnProperty.call(payload, 'result') ? payload.result : payload;
     });
   }
 
-  // Exposition globale pour conserver les appels existants.
-  global.rpc = rpc;
+  // Native bridge used by the original HTML's existing rpc() wrapper.
+  var runner = {
+    _success: null,
+    _failure: null,
+    withSuccessHandler: function (fn) { this._success = typeof fn === 'function' ? fn : null; return this; },
+    withFailureHandler: function (fn) { this._failure = typeof fn === 'function' ? fn : null; return this; },
+    api: function (_legacyBrowserToken, name, args) {
+      var success = this._success;
+      var failure = this._failure;
+      this._success = null;
+      this._failure = null;
+      var task = request(name, args);
+      task.then(function (value) { if (success) success(value); })
+        .catch(function (error) { if (failure) failure(error); else setTimeout(function () { throw error; }, 0); });
+      return task;
+    }
+  };
 
+  // Compatibility surface only; no Google Apps Script network calls are made.
+  global.google = global.google || {};
+  global.google.script = global.google.script || {};
+  global.google.script.run = runner;
+
+  // Preferred API for newly migrated modules.
+  global.gbRpc = request;
 })(window);

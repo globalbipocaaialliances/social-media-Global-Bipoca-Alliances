@@ -1,0 +1,24 @@
+name: Verify migration foundation
+
+on:
+  push:
+    branches: [migration-foundation-20261230]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx tsc --noEmit
+      - name: Build Next.js
+        run: npm run build
+        env:
+          # Build-only placeholders: no database requests are made during compilation.
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
